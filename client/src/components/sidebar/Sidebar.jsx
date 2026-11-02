@@ -5,7 +5,6 @@ import {
   setStoredSidebarCollapsed,
 } from './sidebarUtils';
 import SidebarHeader from './SidebarHeader';
-import SearchTrigger from './SearchTrigger';
 import CommandPalette from './CommandPalette';
 import PrimaryNav from './PrimaryNav';
 import ProjectList from './ProjectList';
@@ -182,7 +181,7 @@ export function Sidebar({
             onDuplicateChat={onDuplicateChat}
             onArchiveChat={onArchiveChat}
             onDeleteChat={onDeleteChat}
-            onMoveToProject={(sessionId) => {
+            onMoveToProject={() => {
               setIsCommandPaletteOpen(true);
             }}
           />

@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { ArrowUp, CornerDownLeft, Loader2, Square } from 'lucide-react';
+import { ArrowUp, Loader2, Square } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from './button';
 import { useTextareaResize } from '@/hooks/use-textarea-resize';

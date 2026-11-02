@@ -7,7 +7,6 @@ import {
   Pencil,
   Trash2,
   Archive,
-  ArrowRight,
   Check,
   X,
 } from 'lucide-react';

@@ -1,6 +1,9 @@
 import express from 'express';
+import mongoose from 'mongoose';
 import Chat from '../models/Chat.js';
 import Message from '../models/Message.js';
+import UploadedFile from '../models/UploadedFile.js';
+import FileChunk from '../models/FileChunk.js';
 import { authenticateToken } from '../middleware/auth.js';
 
 const router = express.Router();
@@ -66,19 +69,32 @@ router.get('/:id', async (req, res) => {
 
 /**
  * DELETE /api/chats/:id
- * Delete a chat thread and all its messages
+ * Delete a chat thread and cascade delete all its messages, files, and chunks
  */
 router.delete('/:id', async (req, res) => {
   try {
-    const chat = await Chat.findOneAndDelete({ _id: req.params.id, userId: req.userId });
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid chat ID format' });
+    }
+
+    // Verify chat exists and belongs to the authenticated user before deletion
+    const chat = await Chat.findOne({ _id: req.params.id, userId: req.userId });
     if (!chat) {
       return res.status(404).json({ error: 'Chat not found or unauthorized' });
     }
 
-    await Message.deleteMany({ chatId: chat._id });
+    // Cascade delete associated messages, uploaded files, and vector chunks first
+    await Promise.all([
+      Message.deleteMany({ chatId: chat._id }),
+      UploadedFile.deleteMany({ chatId: chat._id, userId: req.userId }),
+      FileChunk.deleteMany({ chatId: chat._id }),
+    ]);
+
+    // Finally delete the parent chat thread
+    await Chat.deleteOne({ _id: chat._id });
 
     return res.status(200).json({
-      message: 'Chat and associated messages deleted successfully',
+      message: 'Chat and associated messages, files, and chunks deleted successfully',
       chatId: chat._id,
     });
   } catch (error) {

@@ -77,8 +77,12 @@ export const searchFileChunks = async ({ chatId, query, topK = 4, minScore = 0.4
     throw new Error('chatId is strictly required for document search isolation');
   }
 
-  // 1. Fetch chunks belonging ONLY to this chat
-  const chunks = await FileChunk.find({ chatId }).lean();
+  // 1. Fetch chunks belonging ONLY to this chat (project only fields required for ranking)
+  // shortcut: caps at 500 chunks to bound in-memory cosine similarity, upgrade to Atlas Vector Search if chats exceed ~300 pages of uploads
+  const chunks = await FileChunk.find({ chatId })
+    .select('fileId text embedding chunkIndex metadata')
+    .limit(500)
+    .lean();
   if (chunks.length === 0) {
     return [];
   }

@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, Check, Zap, Sparkles, Shield, Compass } from 'lucide-react';
+import { X, Check, Sparkles } from 'lucide-react';
 
 /**
  * Clean, non-intrusive Upgrade Modal showcasing Delvo Pro capabilities

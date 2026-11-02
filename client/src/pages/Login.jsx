@@ -114,72 +114,14 @@ export const Login = () => {
   const [errorMessage, setErrorMessage] = useState('');
   const [fieldErrors, setFieldErrors] = useState({ email: '', password: '' });
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [authenticatingProvider, setAuthenticatingProvider] = useState(null);
-  const [showSamlModal, setShowSamlModal] = useState(false);
-  const [samlEmail, setSamlEmail] = useState('');
+  const [authenticatingProvider] = useState(null);
 
-  const { login, socialLogin } = useAuth();
+  const { login } = useAuth();
   const navigate = useNavigate();
 
-  const handleSocialAuth = async (provider, customEmail, customUsername) => {
-    try {
-      setAuthenticatingProvider(provider);
-      setErrorMessage('');
-      await socialLogin(provider, customEmail || email || undefined, customUsername || undefined);
-      navigate('/', { replace: true });
-    } catch (err) {
-      setErrorMessage(err.message || `Failed to authenticate with ${provider}.`);
-    } finally {
-      setAuthenticatingProvider(null);
-    }
-  };
-
-  const handlePasskeyAuth = async () => {
-    try {
-      setAuthenticatingProvider('passkey');
-      setErrorMessage('');
-      if (typeof window !== 'undefined' && window.PublicKeyCredential && navigator.credentials) {
-        try {
-          const challenge = new Uint8Array(32);
-          window.crypto.getRandomValues(challenge);
-          const webauthnPromise = navigator.credentials.create({
-            publicKey: {
-              challenge,
-              rp: { name: 'Delvo', id: window.location.hostname },
-              user: {
-                id: new Uint8Array(16),
-                name: 'passkey_user',
-                displayName: 'Passkey User',
-              },
-              pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
-              timeout: 1000,
-              authenticatorSelection: {
-                userVerification: 'preferred',
-              },
-            },
-          });
-          const timeoutPromise = new Promise((_, reject) =>
-            setTimeout(() => reject(new Error('Hardware authenticator timeout')), 600)
-          );
-          await Promise.race([webauthnPromise, timeoutPromise]);
-        } catch (passkeyErr) {
-          console.info('[WebAuthn Notice]: Fallback to Passkey credentials:', passkeyErr.message);
-        }
-      }
-      await socialLogin('passkey', email || 'passkey.user@delvo.ai', 'Passkey User');
-      navigate('/', { replace: true });
-    } catch (err) {
-      setErrorMessage(err.message || 'Failed to authenticate with Passkey.');
-    } finally {
-      setAuthenticatingProvider(null);
-    }
-  };
-
-  const handleSamlSubmit = async (e) => {
-    e.preventDefault();
-    if (!samlEmail.trim()) return;
-    await handleSocialAuth('saml', samlEmail.trim(), samlEmail.trim().split('@')[0]);
-    setShowSamlModal(false);
+  const handleSocialAuth = (provider) => {
+    const providerName = provider === 'chatgpt' ? 'ChatGPT' : provider.charAt(0).toUpperCase() + provider.slice(1);
+    setErrorMessage(`${providerName} authentication is coming soon. Please sign in with email and password.`);
   };
 
   const validate = () => {
@@ -384,38 +326,22 @@ export const Login = () => {
           <button
             type="button"
             className="vercel-btn-oauth"
-            disabled={Boolean(authenticatingProvider || isSubmitting)}
-            onClick={() => setShowSamlModal(true)}
+            disabled={true}
+            title="Enterprise SAML SSO is coming soon"
           >
-            {authenticatingProvider === 'saml' ? (
-              <>
-                <div className="spinner" />
-                <span>Authenticating SAML...</span>
-              </>
-            ) : (
-              <>
-                <SamlIcon />
-                <span>Continue with SAML SSO</span>
-              </>
-            )}
+            <SamlIcon />
+            <span>Continue with SAML SSO</span>
+            <span style={{ marginLeft: 'auto', fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.05em', opacity: 0.6, fontWeight: 600 }}>Coming Soon</span>
           </button>
           <button
             type="button"
             className="vercel-btn-oauth"
-            disabled={Boolean(authenticatingProvider || isSubmitting)}
-            onClick={handlePasskeyAuth}
+            disabled={true}
+            title="Hardware Passkeys are coming soon"
           >
-            {authenticatingProvider === 'passkey' ? (
-              <>
-                <div className="spinner" />
-                <span>Verifying Passkey...</span>
-              </>
-            ) : (
-              <>
-                <PasskeyIcon />
-                <span>Continue with Passkey</span>
-              </>
-            )}
+            <PasskeyIcon />
+            <span>Continue with Passkey</span>
+            <span style={{ marginLeft: 'auto', fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.05em', opacity: 0.6, fontWeight: 600 }}>Coming Soon</span>
           </button>
 
           {/* Show other options button disappears on click and 3 buttons appear in its place */}
@@ -474,51 +400,6 @@ export const Login = () => {
             </div>
           )}
         </div>
-
-        {/* Enterprise SAML SSO Modal */}
-        {showSamlModal && (
-          <div className="vercel-modal-backdrop" onClick={() => setShowSamlModal(false)}>
-            <div className="vercel-modal-card" onClick={(e) => e.stopPropagation()}>
-              <div className="vercel-modal-header">
-                <SamlIcon />
-                <h3>Enterprise Single Sign-On</h3>
-              </div>
-              <p className="vercel-modal-desc">
-                Enter your organization work email or SAML domain to authenticate via company SSO.
-              </p>
-              <form onSubmit={handleSamlSubmit}>
-                <div className="vercel-field form-group">
-                  <input
-                    type="email"
-                    className="vercel-input"
-                    placeholder="name@company.com"
-                    value={samlEmail}
-                    onChange={(e) => setSamlEmail(e.target.value)}
-                    autoFocus
-                    required
-                  />
-                </div>
-                <div className="vercel-modal-actions">
-                  <button
-                    type="button"
-                    className="vercel-btn-subtle"
-                    onClick={() => setShowSamlModal(false)}
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="vercel-btn-primary"
-                    style={{ width: 'auto', padding: '0 18px', marginTop: 0 }}
-                    disabled={authenticatingProvider === 'saml'}
-                  >
-                    {authenticatingProvider === 'saml' ? 'Authenticating...' : 'Continue with SAML'}
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        )}
 
         <div className="vercel-switch auth-footer">
           Don't have an account?{' '}

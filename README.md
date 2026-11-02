@@ -1,6 +1,6 @@
 # Delvo - Conversational AI Research Assistant
 
-> **Autonomous AI Research Platform with Real-Time Web Grounding & Live Streaming**
+> **Autonomous AI Research Platform with Real-Time Web Grounding & Live WebSocket Updates**
 
 Delvo is an intelligent autonomous AI research assistant that decomposes complex investigative questions, executes real-time web navigation and empirical fact extraction, and synthesizes structured, cited research reports over low-latency bidirectional WebSockets.
 
@@ -10,12 +10,10 @@ Delvo is an intelligent autonomous AI research assistant that decomposes complex
 
 - **Autonomous Agentic Reasoning**: Built with LangChain & Mistral AI (`codestral-latest` / `mistral-medium`) with dynamic tool-calling heuristics.
 - **Real-Time Web Grounding**: Integrated Tavily Search API that automatically retrieves and cites current web sources when required by the query.
-- **Live Bidirectional WebSockets**: Token-by-token streaming, live thinking pulses, and real-time citation assembly via Socket.IO.
-- **Enterprise Authentication**:
-  - Email & Password with BCrypt salted hashing ($\ge 10$ rounds)
-  - Biometric Hardware Passkeys (WebAuthn / FIDO2)
-  - Enterprise SAML 2.0 Single Sign-On (Okta, Azure AD, Google Workspace)
-  - Third-party OAuth 2.0 (Google, GitHub, Apple, OpenAI ChatGPT, GitLab, Bitbucket)
+- **Live Bidirectional WebSockets**: Real-time thinking pulses, low-latency Socket.IO delivery, citation assembly, and progressive response rendering.
+- **Authentication**:
+  - Email & Password with BCrypt salted hashing ($\ge 10$ rounds) and stateless JWT sessions
+  - *Planned Roadmap*: Biometric Hardware Passkeys (WebAuthn / FIDO2) and Enterprise SAML 2.0 SSO
 - **Apple-Grade Design System**:
   - SF Pro / Inter typography stack with OpenType feature settings
   - Kinetic smooth scrolling with reading progress bars and floating back-to-top controls

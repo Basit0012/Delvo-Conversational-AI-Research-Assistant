@@ -101,6 +101,7 @@ describe('Mission A — File Upload, RAG & Cross-Chat Isolation', () => {
     if (testUser) {
       await User.deleteOne({ _id: testUser._id });
     }
+    await mongoose.disconnect();
   });
 
   describe('1. Text Extraction for All Supported Formats', () => {

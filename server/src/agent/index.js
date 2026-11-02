@@ -25,6 +25,32 @@ CRITICAL ROUTING & CITATION RULES:
 4. You may call both tools if the user's inquiry connects an uploaded document with current live web information.
 5. INLINE CITATIONS: When citing facts from search results or uploaded documents, place inline citation markers like [1], [2] directly after the supported sentence or claim (corresponding to Source 1, Source 2, etc.). Do not fabricate citation numbers.`;
 
+// Reusable static prompt template across agent invocations
+const PROMPT_TEMPLATE = ChatPromptTemplate.fromMessages([
+  ['system', SYSTEM_PROMPT],
+  new MessagesPlaceholder('chat_history'),
+  ['human', '{input}'],
+  new MessagesPlaceholder('agent_scratchpad'),
+]);
+
+// Cached base Mistral LLM instance (stateless model client)
+let cachedLLM = null;
+const getMistralModel = () => {
+  if (!cachedLLM) {
+    const apiKey = process.env.MISTRAL_API_KEY;
+    if (!apiKey) {
+      throw new Error('MISTRAL_API_KEY is not configured for the AI agent');
+    }
+    cachedLLM = new ChatMistralAI({
+      model: MISTRAL_MODEL,
+      apiKey,
+      temperature: 0.3,
+      streaming: false,
+    });
+  }
+  return cachedLLM;
+};
+
 /**
  * Format MongoDB message documents into LangChain chat history messages.
  * @param {Array} dbMessages - Array of Mongoose Message documents
@@ -99,23 +125,11 @@ export const runAgent = async ({ input, chatHistory = [], chatId = null }) => {
     tools.push(docSearchTool);
   }
 
-  // Initialize Mistral LLM
-  const llm = new ChatMistralAI({
-    model: MISTRAL_MODEL,
-    apiKey: process.env.MISTRAL_API_KEY,
-    temperature: 0.3,
-    streaming: false,
-  });
+  // Base Mistral LLM and static prompt template
+  const llm = getMistralModel();
+  const prompt = PROMPT_TEMPLATE;
 
-  // Construct prompt template
-  const prompt = ChatPromptTemplate.fromMessages([
-    ['system', SYSTEM_PROMPT],
-    new MessagesPlaceholder('chat_history'),
-    ['human', '{input}'],
-    new MessagesPlaceholder('agent_scratchpad'),
-  ]);
-
-  // Create tool-calling agent and executor
+  // Create tool-calling agent and executor strictly bound to this request's isolated tools
   const agent = createToolCallingAgent({
     llm,
     tools,

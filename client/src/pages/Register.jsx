@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../context/useAuth';
@@ -99,28 +99,6 @@ const PasskeyIcon = () => (
   </svg>
 );
 
-// Proof Quote Logos
-const AdobeIcon = () => (
-  <svg width="18" height="15" viewBox="0 0 24 20" fill="currentColor" aria-hidden="true">
-    <path d="M14.57 0L24 20H17.84L13.78 10.95H9.6L14.57 0ZM0 20L9.43 0H3.27L0 20ZM9.66 12.83H12.92L10.3 7.02L9.66 12.83Z" />
-  </svg>
-);
-
-const EbayIcon = () => (
-  <span
-    style={{
-      fontFamily: 'var(--font-family-ui)',
-      fontWeight: 700,
-      fontSize: '16px',
-      letterSpacing: '-0.6px',
-      color: 'var(--color-ink)',
-      lineHeight: 1,
-    }}
-  >
-    ebay
-  </span>
-);
-
 export const Register = () => {
   // Mode: 'social' (Image 1) or 'email' (Image 2 & 3)
   const [mode, setMode] = useState('social');
@@ -143,72 +121,13 @@ export const Register = () => {
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Customer proof rotating ticker
-  const [tickerIndex, setTickerIndex] = useState(0);
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setTickerIndex((prev) => (prev === 0 ? 1 : 0));
-    }, 4000);
-    return () => clearInterval(timer);
-  }, []);
-
-  const { register, socialLogin } = useAuth();
+  const { register } = useAuth();
   const navigate = useNavigate();
-  const [authenticatingProvider, setAuthenticatingProvider] = useState(null);
+  const [authenticatingProvider] = useState(null);
 
-  const handleSocialAuth = async (provider) => {
-    try {
-      setAuthenticatingProvider(provider);
-      setErrorMessage('');
-      await socialLogin(provider, email || undefined, username || undefined);
-      navigate('/', { replace: true });
-    } catch (err) {
-      setErrorMessage(err.message || `Failed to authenticate with ${provider}.`);
-    } finally {
-      setAuthenticatingProvider(null);
-    }
-  };
-
-  const handlePasskeyAuth = async () => {
-    try {
-      setAuthenticatingProvider('passkey');
-      setErrorMessage('');
-      if (typeof window !== 'undefined' && window.PublicKeyCredential && navigator.credentials) {
-        try {
-          const challenge = new Uint8Array(32);
-          window.crypto.getRandomValues(challenge);
-          const webauthnPromise = navigator.credentials.create({
-            publicKey: {
-              challenge,
-              rp: { name: 'Delvo', id: window.location.hostname },
-              user: {
-                id: new Uint8Array(16),
-                name: 'passkey_user',
-                displayName: 'Passkey User',
-              },
-              pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
-              timeout: 1000,
-              authenticatorSelection: {
-                userVerification: 'preferred',
-              },
-            },
-          });
-          const timeoutPromise = new Promise((_, reject) =>
-            setTimeout(() => reject(new Error('Hardware authenticator timeout')), 600)
-          );
-          await Promise.race([webauthnPromise, timeoutPromise]);
-        } catch (passkeyErr) {
-          console.info('[WebAuthn Notice]: Fallback to Passkey credentials:', passkeyErr.message);
-        }
-      }
-      await socialLogin('passkey', email || 'passkey.user@delvo.ai', username || 'Passkey User');
-      navigate('/', { replace: true });
-    } catch (err) {
-      setErrorMessage(err.message || 'Failed to authenticate with Passkey.');
-    } finally {
-      setAuthenticatingProvider(null);
-    }
+  const handleSocialAuth = (provider) => {
+    const providerName = provider === 'chatgpt' ? 'ChatGPT' : provider.charAt(0).toUpperCase() + provider.slice(1);
+    setErrorMessage(`${providerName} registration is coming soon. Please sign up using Continue with Email.`);
   };
 
   // Validate Work Email step
@@ -455,16 +374,12 @@ export const Register = () => {
                     <button
                       type="button"
                       className="vercel-btn-sub-oauth"
-                      title="Continue with Passkey"
-                      aria-label="Continue with Passkey"
-                      disabled={Boolean(authenticatingProvider || isSubmitting)}
-                      onClick={handlePasskeyAuth}
+                      title="Passkey registration is coming soon"
+                      aria-label="Continue with Passkey (Coming Soon)"
+                      disabled={true}
+                      style={{ opacity: 0.5, cursor: 'not-allowed' }}
                     >
-                      {authenticatingProvider === 'passkey' ? (
-                        <div className="spinner" />
-                      ) : (
-                        <PasskeyIcon />
-                      )}
+                      <PasskeyIcon />
                     </button>
                   </div>
                 )}

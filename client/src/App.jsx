@@ -7,7 +7,6 @@ import Register from './pages/Register';
 import Terms from './pages/Terms';
 import Privacy from './pages/Privacy';
 import Chat from './pages/Chat';
-import './index.css';
 
 import { SocketProvider } from './context/SocketContext';
 

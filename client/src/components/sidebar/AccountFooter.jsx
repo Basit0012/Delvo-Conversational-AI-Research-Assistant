@@ -109,7 +109,6 @@ export function AccountFooter({
   const triggerRef = useRef(null);
 
   const displayName = userName || currentUser?.username || 'Abdul Basit';
-  const displayEmail = currentUser?.email || 'basit@delvo.ai';
   const initial = displayName.charAt(0).toUpperCase();
 
   const accountMenuItems = [

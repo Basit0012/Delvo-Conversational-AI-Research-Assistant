@@ -1,6 +1,6 @@
 # Delvo Platform Architecture & System Maps
 
-> **Autonomous AI Research Assistant with Real-Time Web Grounding & Live Streaming**
+> **Autonomous AI Research Assistant with Real-Time Web Grounding & Live WebSocket Updates**
 
 ---
 
@@ -11,7 +11,7 @@
 - [3. API, Route & Event Map](#3-api-route--event-map) — *Frontend routes, REST endpoints, and WebSocket channels*
 - [4. Data Flow Journey Map](#4-data-flow-journey-map) — *Step-by-step lifecycle of an autonomous research query*
 - [5. Autonomous Agent Decision Matrix](#5-autonomous-agent-decision-matrix) — *LangChain dynamic routing & web grounding heuristic*
-- [6. Real-Time WebSocket & Agent Lifecycle](#6-real-time-websocket--agent-lifecycle) — *Bidirectional streaming sequence diagram*
+- [6. Real-Time WebSocket & Agent Lifecycle](#6-real-time-websocket--agent-lifecycle) — *Buffered Socket.IO message delivery sequence diagram*
 - [7. Database Schema & Entity Relationship Map](#7-database-schema--entity-relationship-map) — *MongoDB collections and relational keys*
 - [8. Frontend Component & Context Hierarchy](#8-frontend-component--context-hierarchy) — *React component tree and state providers*
 - [9. Security, Authentication & Zero-Training Model](#9-security-authentication--zero-training-model) — *Zero-trust governance & privacy model*
@@ -69,7 +69,7 @@ graph TB
     AgentEngine -->|4. Synthesize Final Grounded Report| MistralAPI
 
     AgentEngine -->|5. Store User & Assistant Messages| MongoDB
-    SocketServer -->|6. Stream Token-by-Token / Response| ReactApp
+    SocketServer -->|6. Deliver Structured Response & Citations| ReactApp
 ```
 
 ---
@@ -384,10 +384,8 @@ Delvo incorporates enterprise-grade zero-trust principles across all layers:
 
 ### 1. Identity & Zero-Trust Authentication
 - **Local Credentials**: Hashed with BCrypt ($\ge 10$ salt rounds). Plaintext passwords never touch logs or storage.
-- **Hardware Passkeys (WebAuthn / FIDO2)**: Hardware-enclave cryptographic validation bound to user devices.
-- **Enterprise SAML 2.0 Single Sign-On**: Federation with Okta, Azure AD, and Google Workspace.
-- **OAuth 2.0 Providers**: Google, GitHub, Apple, OpenAI ChatGPT, GitLab, and Bitbucket.
 - **Session Tokens**: Stateless JSON Web Tokens (JWT) signed with cryptographically secure secrets.
+- **Roadmap (Planned)**: Hardware Passkeys (WebAuthn / FIDO2) and Enterprise SAML 2.0 Single Sign-On (Okta, Azure AD, Google Workspace).
 
 ### 2. Zero Foundation Model Training Guarantee
 - Delvo explicitly **never uses private research queries, uploaded documents, or chat history to train public foundation models**.
