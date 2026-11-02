@@ -1,14 +1,14 @@
 import express from 'express';
-import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
 import { authenticateToken } from '../middleware/auth.js';
+import { getJwtSecret, getJwtExpiresIn } from '../config/jwt.js';
 
 const router = express.Router();
 
 const generateToken = (userId) => {
-  const secret = process.env.JWT_SECRET || 'delvo_jwt_secret_dev_key_123456789';
-  const expiresIn = process.env.JWT_EXPIRES_IN || '7d';
+  const secret = getJwtSecret();
+  const expiresIn = getJwtExpiresIn();
   return jwt.sign({ userId }, secret, { expiresIn });
 };
 
@@ -112,66 +112,13 @@ router.get('/me', authenticateToken, async (req, res) => {
 
 /**
  * POST /api/auth/social-login
- * Authenticate or register a user via OAuth / Social Providers
- * Supports Google, GitHub, ChatGPT, Apple, GitLab, Bitbucket, Passkey, SAML SSO
+ * Disabled: Rejects unverified social login requests to prevent authentication bypass.
+ * Real third-party OAuth provider token verification must be configured before enabling.
  */
-router.post('/social-login', async (req, res) => {
-  try {
-    const { provider, email: customEmail, username: customUsername } = req.body;
-
-    if (!provider) {
-      return res.status(400).json({ error: 'Provider is required' });
-    }
-
-    const providerKey = provider.toLowerCase().trim();
-
-    const providerDefaults = {
-      google: { email: 'google.user@gmail.com', username: 'Google User' },
-      github: { email: 'github.dev@github.com', username: 'GitHub Developer' },
-      chatgpt: { email: 'chatgpt.user@openai.com', username: 'ChatGPT User' },
-      apple: { email: 'apple.user@icloud.com', username: 'Apple User' },
-      gitlab: { email: 'gitlab.user@gitlab.com', username: 'GitLab Developer' },
-      bitbucket: { email: 'bitbucket.user@bitbucket.org', username: 'Bitbucket Developer' },
-      passkey: { email: 'passkey.user@delvo.ai', username: 'Passkey User' },
-      saml: { email: 'enterprise.user@company.com', username: 'SSO Enterprise User' },
-    };
-
-    const config = providerDefaults[providerKey] || {
-      email: `${providerKey}.user@delvo.ai`,
-      username: `${providerKey} User`,
-    };
-
-    const email = (customEmail || config.email).toLowerCase().trim();
-    let username = (customUsername || config.username).trim();
-
-    // Ensure username satisfies minlength constraint
-    if (username.length < 3) {
-      username = `${username}_user`;
-    }
-
-    // Find or create user
-    let user = await User.findOne({ email });
-
-    if (!user) {
-      const randomPassword = crypto.randomBytes(16).toString('hex') + 'A1!';
-      user = await User.create({
-        username,
-        email,
-        password: randomPassword,
-      });
-    }
-
-    const token = generateToken(user._id);
-
-    return res.status(200).json({
-      user: user.toJSON(),
-      token,
-      provider: providerKey,
-    });
-  } catch (error) {
-    console.error('[Auth Social Login Error]:', error);
-    return res.status(500).json({ error: error.message || 'Social authentication failed' });
-  }
+router.post('/social-login', (req, res) => {
+  return res.status(501).json({
+    error: 'Social authentication is disabled. Please register or log in using email and password.',
+  });
 });
 
 export default router;

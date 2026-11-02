@@ -7,6 +7,7 @@ import cors from 'cors';
 import { Server } from 'socket.io';
 
 import { connectDB } from './config/db.js';
+import { getJwtSecret } from './config/jwt.js';
 import authRoutes from './routes/auth.js';
 import chatRoutes from './routes/chats.js';
 import fileRoutes from './routes/files.js';
@@ -67,6 +68,7 @@ const PORT = process.env.PORT || 5000;
 
 const startServer = async () => {
   try {
+    getJwtSecret(); // Fail startup immediately if JWT_SECRET is missing or empty
     await connectDB();
     server.listen(PORT, () => {
       console.log(`[Server]: Delvo server listening on port ${PORT}`);

@@ -87,4 +87,73 @@ router.delete('/:id', async (req, res) => {
   }
 });
 
+/**
+ * PATCH /api/chats/:id
+ * Update chat metadata (title, projectId, isArchived)
+ */
+router.patch('/:id', async (req, res) => {
+  try {
+    const { title, projectId, isArchived, rawPrompt } = req.body;
+    const updates = {};
+    if (typeof title === 'string') updates.title = title.trim();
+    if (projectId !== undefined) updates.projectId = projectId;
+    if (typeof isArchived === 'boolean') updates.isArchived = isArchived;
+    if (typeof rawPrompt === 'string') updates.rawPrompt = rawPrompt.trim();
+
+    const chat = await Chat.findOneAndUpdate(
+      { _id: req.params.id, userId: req.userId },
+      { $set: updates },
+      { new: true }
+    );
+
+    if (!chat) {
+      return res.status(404).json({ error: 'Chat not found or unauthorized' });
+    }
+
+    return res.status(200).json({ chat });
+  } catch (error) {
+    console.error('[Update Chat Error]:', error);
+    return res.status(500).json({ error: error.message || 'Failed to update chat' });
+  }
+});
+
+/**
+ * POST /api/chats/:id/duplicate
+ * Duplicate a chat thread and all its messages
+ */
+router.post('/:id/duplicate', async (req, res) => {
+  try {
+    const originalChat = await Chat.findOne({ _id: req.params.id, userId: req.userId });
+    if (!originalChat) {
+      return res.status(404).json({ error: 'Original chat not found or unauthorized' });
+    }
+
+    const duplicatedChat = await Chat.create({
+      userId: req.userId,
+      title: `${originalChat.title} (Copy)`,
+      rawPrompt: originalChat.rawPrompt || '',
+      projectId: originalChat.projectId || null,
+      isArchived: false,
+    });
+
+    // Copy associated messages
+    const originalMessages = await Message.find({ chatId: originalChat._id }).sort({ createdAt: 1 });
+    if (originalMessages.length > 0) {
+      const clonedMessages = originalMessages.map((msg) => ({
+        chatId: duplicatedChat._id,
+        role: msg.role,
+        content: msg.content,
+        usedSearch: msg.usedSearch || false,
+        sources: msg.sources || [],
+      }));
+      await Message.insertMany(clonedMessages);
+    }
+
+    return res.status(201).json({ chat: duplicatedChat });
+  } catch (error) {
+    console.error('[Duplicate Chat Error]:', error);
+    return res.status(500).json({ error: error.message || 'Failed to duplicate chat thread' });
+  }
+});
+
 export default router;

@@ -14,6 +14,21 @@ const chatSchema = new mongoose.Schema(
       trim: true,
       maxlength: [100, 'Title cannot exceed 100 characters'],
     },
+    rawPrompt: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    projectId: {
+      type: String,
+      default: null,
+      index: true,
+    },
+    isArchived: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
   },
   {
     timestamps: true,

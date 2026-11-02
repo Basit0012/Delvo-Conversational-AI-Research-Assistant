@@ -1,4 +1,5 @@
 import jwt from 'jsonwebtoken';
+import { getJwtSecret } from '../config/jwt.js';
 
 /**
  * JWT Authentication Middleware
@@ -17,7 +18,7 @@ export const authenticateToken = (req, res, next) => {
     }
 
     const token = parts[1];
-    const secret = process.env.JWT_SECRET || 'delvo_jwt_secret_dev_key_123456789';
+    const secret = getJwtSecret();
 
     jwt.verify(token, secret, (err, decoded) => {
       if (err) {
@@ -28,6 +29,10 @@ export const authenticateToken = (req, res, next) => {
       next();
     });
   } catch (error) {
+    if (error.message?.includes('JWT_SECRET')) {
+      console.error('[Auth Middleware Error]:', error.message);
+      return res.status(500).json({ error: 'Internal Server Error: Authentication configuration error' });
+    }
     return res.status(401).json({ error: 'Unauthorized: Authentication failed' });
   }
 };

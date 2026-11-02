@@ -9,6 +9,7 @@ import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
 
 import { connectDB } from '../config/db.js';
+import { getJwtSecret } from '../config/jwt.js';
 import User from '../models/User.js';
 import Chat from '../models/Chat.js';
 import Message from '../models/Message.js';
@@ -40,7 +41,7 @@ async function runSocketAgentTest() {
     password: 'password123',
   });
 
-  const secret = process.env.JWT_SECRET || 'delvo_jwt_secret_dev_key_123456789';
+  const secret = getJwtSecret();
   const token = jwt.sign({ userId: user._id }, secret, { expiresIn: '1h' });
 
   // Create Test Chat thread

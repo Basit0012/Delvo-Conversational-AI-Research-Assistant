@@ -4,7 +4,7 @@ import { useSocket } from '../context/useSocket';
 import Sidebar from '../components/Sidebar';
 import ChatWindow from '../components/ChatWindow';
 import { api } from '../api/client';
-import { Sparkles, LogOut, MessageSquare } from 'lucide-react';
+import { LogOut, MessageSquare, PanelLeft } from 'lucide-react';
 
 export const Chat = () => {
   const { user, logout } = useAuth();
@@ -75,25 +75,88 @@ export const Chat = () => {
     }
   };
 
+  /**
+   * Rename a chat session
+   */
+  const handleRenameChat = async (chatId, newTitle) => {
+    try {
+      setChats((prev) =>
+        prev.map((c) => (c._id === chatId ? { ...c, title: newTitle } : c))
+      );
+      await api.patch(`/api/chats/${chatId}`, { title: newTitle });
+    } catch (err) {
+      console.error('[ChatPage]: Failed to rename chat:', err);
+    }
+  };
+
+  /**
+   * Duplicate a chat session
+   */
+  const handleDuplicateChat = async (chatId) => {
+    try {
+      const data = await api.post(`/api/chats/${chatId}/duplicate`);
+      if (data?.chat) {
+        setChats((prev) => [data.chat, ...prev]);
+        setActiveChatId(data.chat._id);
+      }
+    } catch (err) {
+      console.error('[ChatPage]: Failed to duplicate chat:', err);
+      alert('Failed to duplicate session: ' + err.message);
+    }
+  };
+
+  /**
+   * Archive / unarchive a chat session
+   */
+  const handleArchiveChat = async (chatId) => {
+    try {
+      const target = chats.find((c) => c._id === chatId);
+      const nextArchived = !target?.isArchived;
+      setChats((prev) =>
+        prev.map((c) => (c._id === chatId ? { ...c, isArchived: nextArchived } : c))
+      );
+      await api.patch(`/api/chats/${chatId}`, { isArchived: nextArchived });
+    } catch (err) {
+      console.error('[ChatPage]: Failed to archive chat:', err);
+    }
+  };
+
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+
   const activeChat = chats.find((c) => c._id === activeChatId);
 
   return (
     <div className="app-layout chat-dark">
-      {/* 1. Sidebar */}
+      {/* 1. Redesigned Delvo Research Sidebar */}
       <Sidebar
         chats={chats}
         activeChatId={activeChatId}
         onSelectChat={(id) => setActiveChatId(id)}
         onNewChat={handleNewChat}
+        onRenameChat={handleRenameChat}
+        onDuplicateChat={handleDuplicateChat}
+        onArchiveChat={handleArchiveChat}
         onDeleteChat={handleDeleteChat}
         isLoading={isLoadingChats}
+        isMobileOpen={isMobileSidebarOpen}
+        onMobileClose={() => setIsMobileSidebarOpen(false)}
       />
 
       {/* 2. Main Content Area */}
       <div className="main-content">
         {/* Top Header */}
         <header className="topbar">
-          <div className="topbar-title-section">
+          <div className="topbar-title-section flex items-center gap-2">
+            {/* Mobile Sidebar Toggle (<880px) */}
+            <button
+              type="button"
+              onClick={() => setIsMobileSidebarOpen(true)}
+              className="flex min-[880px]:hidden p-1.5 rounded-lg text-neutral-400 hover:bg-white/10 hover:text-white transition-colors"
+              aria-label="Open sidebar"
+            >
+              <PanelLeft size={18} />
+            </button>
+
             <MessageSquare size={18} className="topbar-icon" />
             <h2 className="topbar-title">
               {activeChat ? activeChat.title : 'Delvo Research Assistant'}

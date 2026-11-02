@@ -2,6 +2,7 @@ import jwt from 'jsonwebtoken';
 import Chat from '../models/Chat.js';
 import Message from '../models/Message.js';
 import { runAgent } from '../agent/index.js';
+import { getJwtSecret } from '../config/jwt.js';
 
 /**
  * Configure Socket.IO authentication and real-time chat event handlers
@@ -19,7 +20,7 @@ export const setupSocketIO = (io) => {
         return next(new Error('Authentication error: Missing token'));
       }
 
-      const secret = process.env.JWT_SECRET || 'delvo_jwt_secret_dev_key_123456789';
+      const secret = getJwtSecret();
       const decoded = jwt.verify(token, secret);
       socket.userId = decoded.userId;
       next();
