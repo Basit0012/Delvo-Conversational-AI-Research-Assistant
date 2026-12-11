@@ -1,5 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
-  <rect width="32" height="32" rx="8" fill="#0075DE"/>
-  <path d="M9 8h6.5a7.5 7.5 0 0 1 7.5 7.5v1a7.5 7.5 0 0 1-7.5 7.5H9V8zm3.5 3.5v9h3a4 4 0 0 0 4-4v-1a4 4 0 0 0-4-4h-3z" fill="#FFFFFF"/>
-  <circle cx="21" cy="11" r="2" fill="#FFFFFF"/>
+  <title>Delvo</title>
+  <rect width="32" height="32" rx="7" fill="#262421"/>
+  <g transform="translate(16 16) scale(1.12) translate(-16.4 -16)">
+    <path d="M13 9.5H9.5V22.5H13" fill="none" stroke="#efe9de" stroke-width="3" stroke-linejoin="miter"/>
+    <path d="M16 9.5H16.5A6.5 6.5 0 0 1 16.5 22.5H16" fill="none" stroke="#efe9de" stroke-width="3"/>
+    <rect x="15.5" y="14.5" width="3" height="3" fill="#e0a252"/>
+  </g>
 </svg>

@@ -1,0 +1,14 @@
+{
+  "name": "Delvo",
+  "short_name": "Delvo",
+  "description": "Ask a hard question and get a plain answer with a citation on every claim.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#161513",
+  "theme_color": "#161513",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
