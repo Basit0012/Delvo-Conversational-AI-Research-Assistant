@@ -1,53 +1,64 @@
 import { Link } from 'react-router-dom';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, ArrowUp } from 'lucide-react';
 import { DelvoLogo } from '@/components/DelvoLogo';
 import { InkGarden } from '@/components/landing/ink-garden';
 
 const CHAT_PATH = '/chat';
 
-const principles = [
+const steps = [
   {
-    term: 'It checks before it answers.',
-    body: 'When a question depends on recent facts, Delvo searches the live web first instead of guessing from memory.',
+    title: 'Breaks the question down',
+    body: 'A broad question becomes a few specific ones Delvo can actually look up',
   },
   {
-    term: 'It shows where every claim came from.',
-    body: 'Each statement carries a numbered citation. Open the source, read it yourself, decide for yourself.',
+    title: 'Reads current sources',
+    body: 'It searches the live web when the answer depends on recent facts, then reads the pages it finds',
   },
   {
-    term: 'It keeps your questions yours.',
-    body: 'Passwords are hashed, sessions are token-based, and your conversations are never used to train models.',
+    title: 'Writes it up with citations',
+    body: 'You get a plain answer where every claim is numbered and linked to the page it came from',
   },
 ];
 
-function PrimaryLink({ to, children }) {
-  return (
-    <Link
-      to={to}
-      className="group inline-flex h-11 items-center gap-2 rounded-md bg-[var(--l-paper)] px-5 text-[15px] font-medium text-[var(--l-ink)] no-underline transition-colors duration-150 hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-[var(--l-amber)]"
-    >
-      {children}
-      <ArrowRight className="size-4 transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden="true" />
-    </Link>
-  );
+const principles = [
+  {
+    term: 'It checks before it answers',
+    body: 'When a question depends on recent facts, Delvo searches the web first instead of guessing from memory',
+  },
+  {
+    term: 'It shows where every claim came from',
+    body: 'Open any numbered source and read it yourself, so you never have to take the answer on trust',
+  },
+  {
+    term: 'It keeps your questions yours',
+    body: 'Passwords are hashed, sessions use signed tokens, and your conversations are never used to train models',
+  },
+];
+
+const sources = [
+  { domain: 'nasa.gov', title: 'How the solar wind reaches Earth' },
+  { domain: 'swpc.noaa.gov', title: 'Aurora, a space weather explainer' },
+  { domain: 'britannica.com', title: 'Aurora, atmospheric phenomenon' },
+];
+
+// Signature detail: the bracketed citation marker
+function Cite({ n, className = '' }) {
+  return <sup className={`l-cite ${className}`}>[{n}]</sup>;
 }
 
 function Nav() {
   return (
-    <header className="absolute inset-x-0 top-0 z-20">
-      <div className="mx-auto flex h-16 max-w-[1200px] items-center justify-between px-6 sm:px-10">
-        <Link to="/" className="flex items-center gap-2.5 text-[var(--l-paper)] no-underline" aria-label="Delvo home">
+    <header className="absolute inset-x-0 top-0 z-30">
+      <div className="l-container flex h-16 items-center justify-between">
+        <Link to="/" className="flex items-center gap-2 text-[var(--l-text)] no-underline" aria-label="Delvo home">
           <DelvoLogo size={24} />
-          <span className="text-[16px] font-semibold tracking-tight">Delvo</span>
+          <span className="text-[17px] font-medium">Delvo</span>
         </Link>
-        <nav className="flex items-center gap-6 text-sm">
-          <Link to="/login" className="text-[var(--l-muted)] no-underline transition-colors hover:text-[var(--l-paper)]">
+        <nav className="flex items-center gap-6 text-[14px]">
+          <Link to="/login" className="l-link-quiet">
             Log in
           </Link>
-          <Link
-            to={CHAT_PATH}
-            className="rounded-md border border-[var(--l-rule-strong)] px-3.5 py-1.5 text-[var(--l-paper)] no-underline transition-colors hover:border-[var(--l-paper)]"
-          >
+          <Link to={CHAT_PATH} className="l-btn l-btn-secondary h-9 px-4">
             Open Delvo
           </Link>
         </nav>
@@ -56,105 +67,136 @@ function Nav() {
   );
 }
 
-function Hero() {
+function AnswerWindow() {
   return (
-    <section className="relative isolate flex min-h-[100svh] items-end overflow-hidden pb-20 sm:items-center sm:pb-0">
-      <div className="absolute inset-0 -z-10">
-        <InkGarden />
-        {/* keeps the text column on solid ink */}
-        <div className="absolute inset-0 bg-[linear-gradient(to_top,var(--l-ink)_35%,transparent_80%)] sm:bg-[linear-gradient(to_right,var(--l-ink)_32%,transparent_66%)]" />
-        <div className="absolute inset-x-0 top-0 h-28 bg-[linear-gradient(to_bottom,var(--l-ink),transparent)]" />
-        <div className="absolute inset-x-0 bottom-0 h-40 bg-[linear-gradient(to_top,var(--l-ink),transparent)]" />
+    <div className="l-window" role="img" aria-label="Example of a Delvo answer about the northern lights, with three numbered sources">
+      <div className="flex h-11 items-center justify-between border-b border-[var(--l-line)] px-4">
+        <span className="text-[13px] text-[var(--l-text-2)]">Northern lights</span>
+        <span className="font-mono text-[12px] text-[var(--l-text-3)]">3 sources read</span>
       </div>
 
-      <div className="mx-auto w-full max-w-[1200px] px-6 sm:px-10">
-        <div className="max-w-[34rem]">
-          <h1 className="landing-rise text-[clamp(2.75rem,6.2vw,5.25rem)] leading-[0.98] font-medium tracking-[-0.035em] text-balance text-[var(--l-paper)]">
-            Ask a hard question. Read the sources.
-          </h1>
-          <p
-            className="landing-rise mt-7 max-w-[30rem] text-[17px] leading-relaxed text-[var(--l-muted)] text-pretty"
-            style={{ animationDelay: '90ms' }}
-          >
-            Delvo searches the web, reads what it finds, and writes back a plain answer with a citation on every claim.
+      <div className="grid gap-6 p-6 md:grid-cols-[minmax(0,1fr)_240px] md:gap-8 md:p-8">
+        <div>
+          <p className="ml-auto w-fit max-w-[90%] rounded-[10px] bg-[var(--l-raised)] px-4 py-2 text-[15px] text-[var(--l-text)]">
+            What causes the northern lights, and why are they mostly green?
           </p>
-          <div className="landing-rise mt-10 flex flex-wrap items-center gap-x-7 gap-y-4" style={{ animationDelay: '180ms' }}>
-            <PrimaryLink to={CHAT_PATH}>Start a search</PrimaryLink>
-            <Link
-              to="/register"
-              className="text-[15px] text-[var(--l-paper)] underline decoration-[var(--l-rule-strong)] underline-offset-[6px] transition-colors hover:decoration-[var(--l-paper)]"
-            >
+          <div className="mt-6 space-y-4 text-[15px] leading-[26px] text-[var(--l-text)]">
+            <p>
+              Charged particles from the Sun travel outward on the solar wind, and Earth's magnetic field funnels
+              some of them toward the poles
+              <Cite n={1} />. There they collide with gases in the upper atmosphere and give off light
+              <Cite n={2} />.
+            </p>
+            <p className="hidden sm:block">
+              The usual green comes from oxygen roughly 100 to 300 km up. Rarer red light comes from oxygen higher
+              still, and blue or purple from nitrogen
+              <Cite n={3} />.
+            </p>
+          </div>
+          <div className="mt-6 flex h-11 items-center gap-3 rounded-[10px] border border-[var(--l-line)] bg-[var(--l-page)] pr-1.5 pl-4">
+            <span className="flex-1 truncate text-[14px] text-[var(--l-text-3)]">Ask a follow-up</span>
+            <span className="flex size-8 items-center justify-center rounded-[6px] bg-[var(--l-text)] text-[var(--l-deep)]">
+              <ArrowUp className="size-4" strokeWidth={1.5} aria-hidden="true" />
+            </span>
+          </div>
+        </div>
+
+        <ol className="m-0 hidden list-none space-y-2 p-0 md:block">
+          {sources.map((s, i) => (
+            <li key={s.domain} className="rounded-[10px] border border-[var(--l-line)] p-3">
+              <div className="flex items-center gap-2 font-mono text-[12px]">
+                <span className="text-[var(--l-accent)]">[{i + 1}]</span>
+                <span className="text-[var(--l-text-3)]">{s.domain}</span>
+              </div>
+              <div className="mt-1 text-[13px] leading-5 text-[var(--l-text-2)]">{s.title}</div>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </div>
+  );
+}
+
+function Hero() {
+  return (
+    <section className="relative isolate bg-[var(--l-deep)]">
+      <div className="absolute inset-0 -z-10 overflow-hidden">
+        <InkGarden />
+        <div className="l-hero-veil absolute inset-0" />
+      </div>
+
+      <div className="l-container pt-40 md:pt-48">
+        <div className="max-w-[560px]">
+          <h1 className="l-rise l-display text-[44px] leading-[1.04] md:text-[72px]">
+            Ask a hard question. Read the sources
+            <Cite n={1} className="l-cite-lg" />
+          </h1>
+          <p className="l-rise mt-6 max-w-[34rem] text-[18px] leading-[28px] text-[var(--l-text-2)] md:text-[20px] md:leading-[30px]" style={{ '--d': '60ms' }}>
+            Delvo searches the live web, reads what it finds and writes back a plain answer with a citation on every
+            claim
+          </p>
+          <div className="l-rise mt-10 flex flex-wrap items-center gap-x-6 gap-y-4" style={{ '--d': '120ms' }}>
+            <Link to={CHAT_PATH} className="l-btn l-btn-primary group h-12 px-5">
+              Start a search
+              <ArrowRight className="size-4 transition-transform duration-150 group-hover:translate-x-0.5" strokeWidth={1.5} aria-hidden="true" />
+            </Link>
+            <Link to="/register" className="l-link-underline text-[15px]">
               Create an account
             </Link>
           </div>
         </div>
+
+        {/* the product rises from the bottom edge of the scene and runs past it */}
+        <div className="l-rise relative mt-20 -mb-32 md:mt-28 md:-mb-40" style={{ '--d': '180ms' }}>
+          <div className="mx-auto max-w-[920px]">
+            <AnswerWindow />
+          </div>
+        </div>
       </div>
     </section>
   );
 }
 
-function ExampleAnswer() {
+function HowItWorks() {
   return (
-    <section className="border-t border-[var(--l-rule)]">
-      <div className="mx-auto grid max-w-[1200px] gap-12 px-6 py-24 sm:px-10 md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] md:gap-20 md:py-32">
+    <section className="bg-[var(--l-page)] pt-48 pb-24 md:pt-64 md:pb-32">
+      <div className="l-container grid gap-12 md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] md:gap-20">
         <div>
-          <h2 className="text-[clamp(1.75rem,3vw,2.5rem)] leading-tight font-medium tracking-[-0.025em] text-[var(--l-paper)]">
-            An answer you can check.
-          </h2>
-          <p className="mt-5 max-w-sm leading-relaxed text-[var(--l-muted)]">
-            Delvo doesn't hand you a confident paragraph and hope. Every sentence points back to the page it came from.
+          <h2 className="l-display text-[32px] leading-[1.15] md:text-[40px]">An answer you can check</h2>
+          <p className="mt-4 max-w-sm text-[16px] leading-[26px] text-[var(--l-text-2)]">
+            Delvo doesn't hand you a confident paragraph and hope. Every sentence points back to the page it came
+            from.
           </p>
         </div>
-
-        <figure className="m-0">
-          <div className="font-mono text-[13px] text-[var(--l-muted)]">You asked</div>
-          <p className="mt-2 text-xl leading-snug text-[var(--l-paper)]">
-            Which cities have expanded congestion pricing, and did traffic drop?
-          </p>
-
-          <div className="mt-10 font-mono text-[13px] text-[var(--l-muted)]">Delvo answered</div>
-          <div className="mt-3 space-y-4 text-[16px] leading-[1.7] text-[var(--l-paper)]/90">
-            <p>
-              Several cities now charge drivers to enter their busiest districts during peak hours
-              <Cite n={1} />. Early reports point to fewer vehicles entering the charged zone and faster bus
-              journeys <Cite n={2} />, though researchers caution that seasonal effects make the first months hard to
-              read <Cite n={3} />.
-            </p>
-          </div>
-
-          <ol className="mt-8 list-none space-y-2 border-t border-[var(--l-rule)] p-0 pt-5 font-mono text-[13px] text-[var(--l-muted)]">
-            <li><span className="text-[var(--l-amber)]">1</span>&nbsp;&nbsp;transport authority, policy summary</li>
-            <li><span className="text-[var(--l-amber)]">2</span>&nbsp;&nbsp;city traffic dashboard, monthly data</li>
-            <li><span className="text-[var(--l-amber)]">3</span>&nbsp;&nbsp;university study, preliminary findings</li>
-          </ol>
-          <figcaption className="mt-6 text-[13px] text-[var(--l-muted)]/70">Illustrative example of the answer format.</figcaption>
-        </figure>
+        <ol className="m-0 list-none p-0">
+          {steps.map(({ title, body }, i) => (
+            <li key={title} className="grid grid-cols-[48px_minmax(0,1fr)] border-t border-[var(--l-line)] py-6">
+              <span className="pt-0.5 font-mono text-[13px] text-[var(--l-accent)]">[{i + 1}]</span>
+              <div>
+                <h3 className="m-0 text-[17px] leading-6 font-medium text-[var(--l-text)]">{title}</h3>
+                <p className="mt-2 mb-0 text-[15px] leading-6 text-[var(--l-text-2)]">{body}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
       </div>
     </section>
-  );
-}
-
-function Cite({ n }) {
-  return (
-    <sup className="ml-0.5 font-mono text-[11px] font-medium text-[var(--l-amber)]">[{n}]</sup>
   );
 }
 
 function Principles() {
   return (
-    <section className="border-t border-[var(--l-rule)]">
-      <div className="mx-auto max-w-[1200px] px-6 py-24 sm:px-10 md:py-32">
-        <h2 className="max-w-md text-[clamp(1.75rem,3vw,2.5rem)] leading-tight font-medium tracking-[-0.025em] text-[var(--l-paper)]">
-          Three things it won't compromise on.
-        </h2>
-        <dl className="mt-14 m-0">
+    <section className="border-t border-[var(--l-line)] bg-[var(--l-page)] py-24 md:py-32">
+      <div className="l-container">
+        <h2 className="l-display max-w-md text-[32px] leading-[1.15] md:text-[40px]">What it won't compromise on</h2>
+        <dl className="m-0 mt-12">
           {principles.map(({ term, body }) => (
             <div
               key={term}
-              className="grid gap-3 border-t border-[var(--l-rule)] py-8 md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] md:gap-20"
+              className="grid gap-2 border-t border-[var(--l-line)] py-8 md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] md:gap-20"
             >
-              <dt className="text-lg font-medium text-[var(--l-paper)]">{term}</dt>
-              <dd className="m-0 max-w-xl leading-relaxed text-[var(--l-muted)]">{body}</dd>
+              <dt className="text-[17px] leading-6 font-medium text-[var(--l-text)]">{term}</dt>
+              <dd className="m-0 max-w-xl text-[15px] leading-6 text-[var(--l-text-2)]">{body}</dd>
             </div>
           ))}
         </dl>
@@ -165,19 +207,16 @@ function Principles() {
 
 function ClosingCall() {
   return (
-    <section className="relative isolate overflow-hidden border-t border-[var(--l-rule)]">
-      <div className="absolute inset-0 -z-10 opacity-70">
-        <InkGarden seed={23} blooms={8} />
-        <div className="absolute inset-0 bg-[linear-gradient(to_right,var(--l-ink)_30%,transparent_75%)]" />
-      </div>
-      <div className="mx-auto max-w-[1200px] px-6 py-28 sm:px-10 md:py-36">
-        <h2 className="max-w-lg text-[clamp(2rem,4.5vw,3.5rem)] leading-[1.02] font-medium tracking-[-0.03em] text-[var(--l-paper)]">
-          Start with one question.
-        </h2>
-        <p className="mt-5 max-w-sm leading-relaxed text-[var(--l-muted)]">Signing up takes under a minute.</p>
-        <div className="mt-10">
-          <PrimaryLink to={CHAT_PATH}>Open Delvo</PrimaryLink>
+    <section className="border-t border-[var(--l-line)] bg-[var(--l-page)] py-24 md:py-32">
+      <div className="l-container flex flex-col items-start justify-between gap-8 md:flex-row md:items-end">
+        <div>
+          <h2 className="l-display text-[40px] leading-[1.05] md:text-[56px]">Start with one question</h2>
+          <p className="mt-4 mb-0 text-[16px] leading-[26px] text-[var(--l-text-2)]">Signing up takes under a minute</p>
         </div>
+        <Link to={CHAT_PATH} className="l-btn l-btn-primary group h-12 px-5">
+          Open Delvo
+          <ArrowRight className="size-4 transition-transform duration-150 group-hover:translate-x-0.5" strokeWidth={1.5} aria-hidden="true" />
+        </Link>
       </div>
     </section>
   );
@@ -185,20 +224,20 @@ function ClosingCall() {
 
 export default function Landing() {
   return (
-    <div className="landing-root min-h-screen bg-[var(--l-ink)] text-[var(--l-paper)] antialiased selection:bg-[var(--l-amber)] selection:text-[var(--l-ink)]">
+    <div className="landing-root min-h-screen bg-[var(--l-page)] text-[var(--l-text)] antialiased">
       <Nav />
       <main>
         <Hero />
-        <ExampleAnswer />
+        <HowItWorks />
         <Principles />
         <ClosingCall />
       </main>
-      <footer className="border-t border-[var(--l-rule)]">
-        <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-4 px-6 py-8 text-[13px] text-[var(--l-muted)] sm:px-10">
+      <footer className="border-t border-[var(--l-line)] bg-[var(--l-page)]">
+        <div className="l-container flex flex-wrap items-center justify-between gap-4 py-8 text-[13px] text-[var(--l-text-3)]">
           <span>© {new Date().getFullYear()} Delvo</span>
           <div className="flex gap-6">
-            <Link to="/terms" className="text-[var(--l-muted)] no-underline hover:text-[var(--l-paper)]">Terms</Link>
-            <Link to="/privacy" className="text-[var(--l-muted)] no-underline hover:text-[var(--l-paper)]">Privacy</Link>
+            <Link to="/terms" className="l-link-quiet">Terms</Link>
+            <Link to="/privacy" className="l-link-quiet">Privacy</Link>
           </div>
         </div>
       </footer>

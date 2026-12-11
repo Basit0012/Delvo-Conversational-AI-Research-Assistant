@@ -105,7 +105,7 @@ function tokenizeResponse(content: string): Token[] {
 
     // Process bold sections and citation markers within the line
     // Regex matches either bold sections (**...**) or citations ([digits]) or words
-    const segmentRegex = /(\*\*[^*]+\*\*|\[\d+\]|[^\s*\[\]]+|\s+)/g;
+    const segmentRegex = /(\*\*[^*]+\*\*|\[\d+\]|[^\s*[\]]+|\s+)/g;
     let match: RegExpExecArray | null;
 
     while ((match = segmentRegex.exec(lineText)) !== null) {
@@ -251,7 +251,7 @@ export default function StreamingText({
     <div className="w-full max-w-full text-left font-sans">
       {/* Animated Text Body: Words emerge smoothly out of blur */}
       <div className="text-[14px] leading-relaxed text-[var(--color-ink,#1f2124)] select-text">
-        {visibleTokens.map((token, i) => {
+        {visibleTokens.map((token) => {
           if (token.type === 'break') {
             if (token.isParagraph) {
               return <span key={token.id} className="block h-3" />;

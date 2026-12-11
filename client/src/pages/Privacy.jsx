@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import DelvoLogo from '../components/DelvoLogo';
 import ThemeToggle from '../components/ThemeToggle';
-import { ArrowLeft, ArrowUp, ExternalLink, ShieldCheck, Lock, FileText, CheckCircle2, Scale } from 'lucide-react';
+import { ArrowLeft, ArrowUp, ExternalLink, ShieldCheck, Lock } from 'lucide-react';
 
 const sections = [
   { id: 'overview', title: '1. Overview & Privacy Principles' },
