@@ -1,76 +1,54 @@
 import { Link } from 'react-router-dom';
-import {
-  ArrowRight,
-  Globe,
-  Zap,
-  ShieldCheck,
-  Quote,
-  Search,
-  Sparkles,
-  MessageSquare,
-} from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { DelvoLogo } from '@/components/DelvoLogo';
-import { BackgroundPaths } from '@/components/landing/background-paths';
-import { ShimmerButton } from '@/components/landing/shimmer-button';
+import { InkGarden } from '@/components/landing/ink-garden';
 
 const CHAT_PATH = '/chat';
 
-const features = [
+const principles = [
   {
-    icon: Globe,
-    title: 'Live web grounding',
-    body: 'Delvo searches the web in real time when a question needs fresh facts, not just what a model memorised.',
-    span: 'md:col-span-2',
+    term: 'It checks before it answers.',
+    body: 'When a question depends on recent facts, Delvo searches the live web first instead of guessing from memory.',
   },
   {
-    icon: Quote,
-    title: 'Every claim cited',
-    body: 'Answers arrive with numbered sources you can open and check.',
-    span: '',
+    term: 'It shows where every claim came from.',
+    body: 'Each statement carries a numbered citation. Open the source, read it yourself, decide for yourself.',
   },
   {
-    icon: Zap,
-    title: 'Streams as it thinks',
-    body: 'Watch searches and answers appear over a live WebSocket connection.',
-    span: '',
-  },
-  {
-    icon: ShieldCheck,
-    title: 'Your data stays yours',
-    body: 'Hashed passwords, token sessions, and no training on your conversations.',
-    span: 'md:col-span-2',
+    term: 'It keeps your questions yours.',
+    body: 'Passwords are hashed, sessions are token-based, and your conversations are never used to train models.',
   },
 ];
 
-const steps = [
-  { icon: MessageSquare, title: 'Ask', body: 'Type a question in plain language, as broad or specific as you like.' },
-  { icon: Search, title: 'Delvo researches', body: 'It breaks the question down and pulls current sources from the web.' },
-  { icon: Sparkles, title: 'Get a cited answer', body: 'A clear, structured answer, with links to where each fact came from.' },
-];
+function PrimaryLink({ to, children }) {
+  return (
+    <Link
+      to={to}
+      className="group inline-flex h-11 items-center gap-2 rounded-md bg-[var(--l-paper)] px-5 text-[15px] font-medium text-[var(--l-ink)] no-underline transition-colors duration-150 hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-[var(--l-amber)]"
+    >
+      {children}
+      <ArrowRight className="size-4 transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden="true" />
+    </Link>
+  );
+}
 
 function Nav() {
   return (
-    <header className="fixed inset-x-0 top-0 z-50 border-b border-white/5 bg-black/60 backdrop-blur-xl">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-6">
-        <Link to="/" className="flex items-center gap-2.5 text-white no-underline" aria-label="Delvo home">
-          <DelvoLogo size={28} />
-          <span className="text-[17px] font-semibold tracking-tight">Delvo</span>
+    <header className="absolute inset-x-0 top-0 z-20">
+      <div className="mx-auto flex h-16 max-w-[1200px] items-center justify-between px-6 sm:px-10">
+        <Link to="/" className="flex items-center gap-2.5 text-[var(--l-paper)] no-underline" aria-label="Delvo home">
+          <DelvoLogo size={24} />
+          <span className="text-[16px] font-semibold tracking-tight">Delvo</span>
         </Link>
-        <nav className="flex items-center gap-2 sm:gap-6">
-          <a href="#features" className="hidden text-sm text-white/60 no-underline transition-colors hover:text-white sm:inline">
-            Features
-          </a>
-          <a href="#how" className="hidden text-sm text-white/60 no-underline transition-colors hover:text-white sm:inline">
-            How it works
-          </a>
-          <Link to="/login" className="text-sm text-white/70 no-underline transition-colors hover:text-white">
+        <nav className="flex items-center gap-6 text-sm">
+          <Link to="/login" className="text-[var(--l-muted)] no-underline transition-colors hover:text-[var(--l-paper)]">
             Log in
           </Link>
           <Link
             to={CHAT_PATH}
-            className="rounded-full bg-white px-4 py-1.5 text-sm font-medium text-black no-underline transition-opacity hover:opacity-85"
+            className="rounded-md border border-[var(--l-rule-strong)] px-3.5 py-1.5 text-[var(--l-paper)] no-underline transition-colors hover:border-[var(--l-paper)]"
           >
-            Open chat
+            Open Delvo
           </Link>
         </nav>
       </div>
@@ -78,165 +56,149 @@ function Nav() {
   );
 }
 
-function DemoCard() {
+function Hero() {
   return (
-    <div className="landing-rise relative mx-auto mt-16 w-full max-w-2xl" style={{ animationDelay: '450ms' }}>
-      <div className="absolute -inset-px rounded-2xl bg-gradient-to-b from-white/20 via-white/5 to-transparent" aria-hidden="true" />
-      <div className="relative rounded-2xl border border-white/10 bg-[#0b0b0d]/90 p-5 text-left shadow-2xl backdrop-blur sm:p-6">
-        <div className="mb-4 flex items-center gap-1.5" aria-hidden="true">
-          <span className="size-2.5 rounded-full bg-white/15" />
-          <span className="size-2.5 rounded-full bg-white/15" />
-          <span className="size-2.5 rounded-full bg-white/15" />
-          <span className="ml-3 text-xs text-white/35">Example conversation</span>
-        </div>
-        <div className="ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-md bg-[#0075DE] px-4 py-2.5 text-sm text-white">
-          What changed in battery tech this year?
-        </div>
-        <div className="mt-4 flex items-center gap-2 text-xs text-white/45">
-          <Search className="size-3.5" />
-          <span>Searching the web</span>
-          <span className="landing-dots" aria-hidden="true">
-            <span>.</span><span>.</span><span>.</span>
-          </span>
-        </div>
-        <div className="mt-3 space-y-2 text-sm leading-relaxed text-white/80">
-          <p>
-            Here is a short overview of the main developments, each with its source
-            <sup className="ml-0.5 text-[#3b9bff]">[1]</sup>
-            <sup className="ml-0.5 text-[#3b9bff]">[2]</sup>…
+    <section className="relative isolate flex min-h-[100svh] items-end overflow-hidden pb-20 sm:items-center sm:pb-0">
+      <div className="absolute inset-0 -z-10">
+        <InkGarden />
+        {/* keeps the text column on solid ink */}
+        <div className="absolute inset-0 bg-[linear-gradient(to_top,var(--l-ink)_35%,transparent_80%)] sm:bg-[linear-gradient(to_right,var(--l-ink)_32%,transparent_66%)]" />
+        <div className="absolute inset-x-0 top-0 h-28 bg-[linear-gradient(to_bottom,var(--l-ink),transparent)]" />
+        <div className="absolute inset-x-0 bottom-0 h-40 bg-[linear-gradient(to_top,var(--l-ink),transparent)]" />
+      </div>
+
+      <div className="mx-auto w-full max-w-[1200px] px-6 sm:px-10">
+        <div className="max-w-[34rem]">
+          <h1 className="landing-rise text-[clamp(2.75rem,6.2vw,5.25rem)] leading-[0.98] font-medium tracking-[-0.035em] text-balance text-[var(--l-paper)]">
+            Ask a hard question. Read the sources.
+          </h1>
+          <p
+            className="landing-rise mt-7 max-w-[30rem] text-[17px] leading-relaxed text-[var(--l-muted)] text-pretty"
+            style={{ animationDelay: '90ms' }}
+          >
+            Delvo searches the web, reads what it finds, and writes back a plain answer with a citation on every claim.
           </p>
-          <div className="flex flex-wrap gap-2 pt-1">
-            {['Source 1', 'Source 2', 'Source 3'].map((s) => (
-              <span key={s} className="rounded-md border border-white/10 bg-white/5 px-2 py-1 text-xs text-white/55">
-                {s}
-              </span>
-            ))}
+          <div className="landing-rise mt-10 flex flex-wrap items-center gap-x-7 gap-y-4" style={{ animationDelay: '180ms' }}>
+            <PrimaryLink to={CHAT_PATH}>Start a search</PrimaryLink>
+            <Link
+              to="/register"
+              className="text-[15px] text-[var(--l-paper)] underline decoration-[var(--l-rule-strong)] underline-offset-[6px] transition-colors hover:decoration-[var(--l-paper)]"
+            >
+              Create an account
+            </Link>
           </div>
         </div>
       </div>
-    </div>
+    </section>
+  );
+}
+
+function ExampleAnswer() {
+  return (
+    <section className="border-t border-[var(--l-rule)]">
+      <div className="mx-auto grid max-w-[1200px] gap-12 px-6 py-24 sm:px-10 md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] md:gap-20 md:py-32">
+        <div>
+          <h2 className="text-[clamp(1.75rem,3vw,2.5rem)] leading-tight font-medium tracking-[-0.025em] text-[var(--l-paper)]">
+            An answer you can check.
+          </h2>
+          <p className="mt-5 max-w-sm leading-relaxed text-[var(--l-muted)]">
+            Delvo doesn't hand you a confident paragraph and hope. Every sentence points back to the page it came from.
+          </p>
+        </div>
+
+        <figure className="m-0">
+          <div className="font-mono text-[13px] text-[var(--l-muted)]">You asked</div>
+          <p className="mt-2 text-xl leading-snug text-[var(--l-paper)]">
+            Which cities have expanded congestion pricing, and did traffic drop?
+          </p>
+
+          <div className="mt-10 font-mono text-[13px] text-[var(--l-muted)]">Delvo answered</div>
+          <div className="mt-3 space-y-4 text-[16px] leading-[1.7] text-[var(--l-paper)]/90">
+            <p>
+              Several cities now charge drivers to enter their busiest districts during peak hours
+              <Cite n={1} />. Early reports point to fewer vehicles entering the charged zone and faster bus
+              journeys <Cite n={2} />, though researchers caution that seasonal effects make the first months hard to
+              read <Cite n={3} />.
+            </p>
+          </div>
+
+          <ol className="mt-8 list-none space-y-2 border-t border-[var(--l-rule)] p-0 pt-5 font-mono text-[13px] text-[var(--l-muted)]">
+            <li><span className="text-[var(--l-amber)]">1</span>&nbsp;&nbsp;transport authority, policy summary</li>
+            <li><span className="text-[var(--l-amber)]">2</span>&nbsp;&nbsp;city traffic dashboard, monthly data</li>
+            <li><span className="text-[var(--l-amber)]">3</span>&nbsp;&nbsp;university study, preliminary findings</li>
+          </ol>
+          <figcaption className="mt-6 text-[13px] text-[var(--l-muted)]/70">Illustrative example of the answer format.</figcaption>
+        </figure>
+      </div>
+    </section>
+  );
+}
+
+function Cite({ n }) {
+  return (
+    <sup className="ml-0.5 font-mono text-[11px] font-medium text-[var(--l-amber)]">[{n}]</sup>
+  );
+}
+
+function Principles() {
+  return (
+    <section className="border-t border-[var(--l-rule)]">
+      <div className="mx-auto max-w-[1200px] px-6 py-24 sm:px-10 md:py-32">
+        <h2 className="max-w-md text-[clamp(1.75rem,3vw,2.5rem)] leading-tight font-medium tracking-[-0.025em] text-[var(--l-paper)]">
+          Three things it won't compromise on.
+        </h2>
+        <dl className="mt-14 m-0">
+          {principles.map(({ term, body }) => (
+            <div
+              key={term}
+              className="grid gap-3 border-t border-[var(--l-rule)] py-8 md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] md:gap-20"
+            >
+              <dt className="text-lg font-medium text-[var(--l-paper)]">{term}</dt>
+              <dd className="m-0 max-w-xl leading-relaxed text-[var(--l-muted)]">{body}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    </section>
+  );
+}
+
+function ClosingCall() {
+  return (
+    <section className="relative isolate overflow-hidden border-t border-[var(--l-rule)]">
+      <div className="absolute inset-0 -z-10 opacity-70">
+        <InkGarden seed={23} blooms={8} />
+        <div className="absolute inset-0 bg-[linear-gradient(to_right,var(--l-ink)_30%,transparent_75%)]" />
+      </div>
+      <div className="mx-auto max-w-[1200px] px-6 py-28 sm:px-10 md:py-36">
+        <h2 className="max-w-lg text-[clamp(2rem,4.5vw,3.5rem)] leading-[1.02] font-medium tracking-[-0.03em] text-[var(--l-paper)]">
+          Start with one question.
+        </h2>
+        <p className="mt-5 max-w-sm leading-relaxed text-[var(--l-muted)]">Signing up takes under a minute.</p>
+        <div className="mt-10">
+          <PrimaryLink to={CHAT_PATH}>Open Delvo</PrimaryLink>
+        </div>
+      </div>
+    </section>
   );
 }
 
 export default function Landing() {
   return (
-    <div className="landing-root min-h-screen bg-black text-white antialiased">
+    <div className="landing-root min-h-screen bg-[var(--l-ink)] text-[var(--l-paper)] antialiased selection:bg-[var(--l-amber)] selection:text-[var(--l-ink)]">
       <Nav />
-
-      {/* Hero */}
-      <section className="relative flex min-h-[100svh] items-center overflow-hidden pt-28 pb-20">
-        <BackgroundPaths className="text-[#3b9bff]" />
-        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_35%,#000_90%)]" aria-hidden="true" />
-        <div className="relative z-10 mx-auto w-full max-w-6xl px-6 text-center">
-          <div
-            className="landing-rise mx-auto inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3.5 py-1 text-xs text-white/70"
-          >
-            <span className="size-1.5 rounded-full bg-[#1AAE39] shadow-[0_0_8px_#1AAE39]" />
-            AI research assistant with live web search
-          </div>
-          <h1
-            className="landing-rise mx-auto mt-6 max-w-4xl text-5xl font-semibold tracking-tight text-balance sm:text-7xl"
-            style={{ animationDelay: '100ms' }}
-          >
-            <span className="bg-gradient-to-b from-white to-white/60 bg-clip-text text-transparent">Research anything.</span>
-            <br />
-            <span className="bg-gradient-to-r from-[#3b9bff] via-[#7cc0ff] to-[#3b9bff] bg-clip-text text-transparent">
-              Get answers with sources.
-            </span>
-          </h1>
-          <p
-            className="landing-rise mx-auto mt-6 max-w-xl text-base text-white/60 text-pretty sm:text-lg"
-            style={{ animationDelay: '200ms' }}
-          >
-            Delvo searches the web, reads what it finds, and writes you a clear answer, with a citation for every claim.
-          </p>
-          <div
-            className="landing-rise mt-10 flex flex-col items-center justify-center gap-4 sm:flex-row"
-            style={{ animationDelay: '300ms' }}
-          >
-            <ShimmerButton to={CHAT_PATH}>
-              Start chatting
-              <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
-            </ShimmerButton>
-            <Link to="/register" className="text-sm text-white/60 no-underline transition-colors hover:text-white">
-              Create a free account →
-            </Link>
-          </div>
-          <DemoCard />
-        </div>
-      </section>
-
-      {/* Features: bento grid */}
-      <section id="features" className="relative border-t border-white/5 py-24 sm:py-32">
-        <div className="mx-auto max-w-6xl px-6">
-          <h2 className="max-w-xl text-3xl font-semibold tracking-tight sm:text-4xl">
-            Built for answers you can trust.
-          </h2>
-          <p className="mt-4 max-w-xl text-white/55">
-            Not another chatbot that guesses. Delvo checks the web first, then shows its work.
-          </p>
-          <div className="mt-14 grid gap-4 md:grid-cols-3">
-            {features.map(({ icon: Icon, title, body, span }) => (
-              <div
-                key={title}
-                className={`group relative overflow-hidden rounded-2xl border border-white/10 bg-white/[0.02] p-7 transition-colors hover:border-white/20 hover:bg-white/[0.04] ${span}`}
-              >
-                <div className="pointer-events-none absolute -top-24 -right-24 size-48 rounded-full bg-[#0075DE]/0 blur-3xl transition-colors duration-500 group-hover:bg-[#0075DE]/25" aria-hidden="true" />
-                <div className="mb-5 inline-flex size-10 items-center justify-center rounded-xl border border-white/10 bg-white/5">
-                  <Icon className="size-5 text-[#3b9bff]" />
-                </div>
-                <h3 className="text-lg font-medium">{title}</h3>
-                <p className="mt-2 text-sm leading-relaxed text-white/55">{body}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* How it works */}
-      <section id="how" className="border-t border-white/5 py-24 sm:py-32">
-        <div className="mx-auto max-w-6xl px-6">
-          <h2 className="text-3xl font-semibold tracking-tight sm:text-4xl">How it works</h2>
-          <ol className="mt-14 grid list-none gap-10 p-0 md:grid-cols-3">
-            {steps.map(({ icon: Icon, title, body }, i) => (
-              <li key={title} className="relative">
-                <div className="flex items-center gap-3">
-                  <span className="font-mono text-sm text-white/30">0{i + 1}</span>
-                  <span className="h-px flex-1 bg-gradient-to-r from-white/15 to-transparent" />
-                </div>
-                <Icon className="mt-6 size-6 text-[#3b9bff]" />
-                <h3 className="mt-4 text-lg font-medium">{title}</h3>
-                <p className="mt-2 text-sm leading-relaxed text-white/55">{body}</p>
-              </li>
-            ))}
-          </ol>
-        </div>
-      </section>
-
-      {/* Final CTA */}
-      <section className="relative overflow-hidden border-t border-white/5 py-28">
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[420px] bg-[radial-gradient(ellipse_at_bottom,rgba(0,117,222,0.35),transparent_65%)]" aria-hidden="true" />
-        <div className="relative mx-auto max-w-3xl px-6 text-center">
-          <h2 className="text-4xl font-semibold tracking-tight text-balance sm:text-5xl">Ask your first question.</h2>
-          <p className="mx-auto mt-4 max-w-md text-white/60">It takes a few seconds to sign up and start researching.</p>
-          <div className="mt-10 flex justify-center">
-            <ShimmerButton to={CHAT_PATH}>
-              Open Delvo
-              <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
-            </ShimmerButton>
-          </div>
-        </div>
-      </section>
-
-      <footer className="border-t border-white/5 py-10">
-        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-6 text-sm text-white/40 sm:flex-row">
-          <div className="flex items-center gap-2">
-            <DelvoLogo size={20} />
-            <span>© {new Date().getFullYear()} Delvo</span>
-          </div>
+      <main>
+        <Hero />
+        <ExampleAnswer />
+        <Principles />
+        <ClosingCall />
+      </main>
+      <footer className="border-t border-[var(--l-rule)]">
+        <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-4 px-6 py-8 text-[13px] text-[var(--l-muted)] sm:px-10">
+          <span>© {new Date().getFullYear()} Delvo</span>
           <div className="flex gap-6">
-            <Link to="/terms" className="text-white/40 no-underline hover:text-white">Terms</Link>
-            <Link to="/privacy" className="text-white/40 no-underline hover:text-white">Privacy</Link>
+            <Link to="/terms" className="text-[var(--l-muted)] no-underline hover:text-[var(--l-paper)]">Terms</Link>
+            <Link to="/privacy" className="text-[var(--l-muted)] no-underline hover:text-[var(--l-paper)]">Privacy</Link>
           </div>
         </div>
       </footer>
