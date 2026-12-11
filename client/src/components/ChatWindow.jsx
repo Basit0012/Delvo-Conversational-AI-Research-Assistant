@@ -305,8 +305,8 @@ export const ChatWindow = ({ chatId, onChatUpdated }) => {
           </div>
         ) : (
           <div className="messages-stream">
-            {messages.map((msg) => (
-              <MessageItem key={msg._id || Math.random()} msg={msg} onFollowUpClick={handleFollowUpClick} />
+            {messages.map((msg, index) => (
+              <MessageItem key={msg._id || `local-${index}`} msg={msg} onFollowUpClick={handleFollowUpClick} />
             ))}
             {isThinking && <ThinkingIndicator isSearching />}
             <div ref={messagesEndRef} />

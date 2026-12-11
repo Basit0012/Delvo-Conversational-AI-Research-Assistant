@@ -2,6 +2,9 @@ import { createContext, useState, useEffect } from 'react';
 import { io } from 'socket.io-client';
 import { useAuth } from './useAuth';
 
+// Connection logs only in development.
+const log = import.meta.env.DEV ? console.log.bind(console) : () => {};
+
 export const SocketContext = createContext(null);
 
 export const SocketProvider = ({ children }) => {
@@ -11,20 +14,13 @@ export const SocketProvider = ({ children }) => {
   const [connectionError, setConnectionError] = useState(null);
 
   useEffect(() => {
-    // Only establish a socket connection if user is authenticated with a token
-    if (!isAuthenticated || !token) {
-      if (socket) {
-        socket.disconnect();
-        setSocket(null);
-        setIsConnected(false);
-        setConnectionError(null);
-      }
-      return;
-    }
+    // Only connect when authenticated. Logging out re-runs this effect, and the
+    // previous run's cleanup disconnects and resets state.
+    if (!isAuthenticated || !token) return undefined;
 
     const socketUrl = (typeof import.meta !== 'undefined' && import.meta?.env?.VITE_API_URL) || 'http://localhost:5000';
 
-    console.log('[SocketContext]: Initializing connection to', socketUrl);
+    log('[SocketContext]: Initializing connection to', socketUrl);
 
     // Initialize socket matching backend's expected handshake.auth.token
     const newSocket = io(socketUrl, {
@@ -39,7 +35,7 @@ export const SocketProvider = ({ children }) => {
     });
 
     newSocket.on('connect', () => {
-      console.log(`[SocketContext]: Connected successfully (${newSocket.id})`);
+      log(`[SocketContext]: Connected successfully (${newSocket.id})`);
       setIsConnected(true);
       setConnectionError(null);
     });
@@ -51,15 +47,18 @@ export const SocketProvider = ({ children }) => {
     });
 
     newSocket.on('disconnect', (reason) => {
-      console.log('[SocketContext]: Disconnected:', reason);
+      log('[SocketContext]: Disconnected:', reason);
       setIsConnected(false);
     });
 
     setSocket(newSocket);
 
     return () => {
-      console.log('[SocketContext]: Cleaning up connection');
+      log('[SocketContext]: Cleaning up connection');
       newSocket.disconnect();
+      setSocket(null);
+      setIsConnected(false);
+      setConnectionError(null);
     };
   }, [token, isAuthenticated]);
 
