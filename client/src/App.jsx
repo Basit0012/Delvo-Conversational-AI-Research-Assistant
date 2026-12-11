@@ -7,6 +7,7 @@ import Register from './pages/Register';
 import Terms from './pages/Terms';
 import Privacy from './pages/Privacy';
 import Chat from './pages/Chat';
+import Landing from './pages/Landing';
 
 import { SocketProvider } from './context/SocketContext';
 
@@ -21,8 +22,9 @@ function App() {
             <Route path="/register" element={<Register />} />
             <Route path="/terms" element={<Terms />} />
             <Route path="/privacy" element={<Privacy />} />
+            <Route path="/" element={<Landing />} />
             <Route
-              path="/"
+              path="/chat"
               element={
                 <ProtectedRoute>
                   <Chat />

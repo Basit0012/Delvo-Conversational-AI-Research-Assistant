@@ -174,7 +174,9 @@
 /* ==========================================================================
    CSS RESET & BASE STYLES
    ========================================================================== */
-* {
+/* The landing page is excluded: this unlayered reset would otherwise override
+   Tailwind's layered spacing utilities (Tailwind preflight resets it instead). */
+*:not(.landing-root, .landing-root *) {
   box-sizing: border-box;
   margin: 0;
   padding: 0;
@@ -4666,3 +4668,47 @@ body,
   .upload-progress-bar { padding: 6px 12px; }
 }
 
+
+/* ==========================================================================
+   LANDING PAGE ANIMATIONS
+   ========================================================================== */
+.landing-root { font-family: "Geist Variable", var(--font-family-ui); }
+
+.landing-path {
+  stroke-dasharray: 0.35 0.65;
+  animation: landing-path-flow linear infinite;
+}
+@keyframes landing-path-flow {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+
+.landing-shimmer {
+  background: linear-gradient(110deg, transparent 30%, rgba(0, 117, 222, 0.28) 50%, transparent 70%);
+  background-size: 250% 100%;
+  animation: landing-shimmer 2.8s ease-in-out infinite;
+}
+@keyframes landing-shimmer {
+  from { background-position: 150% 0; }
+  to { background-position: -100% 0; }
+}
+
+.landing-rise {
+  opacity: 0;
+  animation: landing-rise 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+@keyframes landing-rise {
+  from { opacity: 0; transform: translateY(16px); filter: blur(6px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+
+.landing-dots span { animation: landing-dot 1.4s infinite; opacity: 0.2; }
+.landing-dots span:nth-child(2) { animation-delay: 0.2s; }
+.landing-dots span:nth-child(3) { animation-delay: 0.4s; }
+@keyframes landing-dot { 0%, 100% { opacity: 0.2; } 50% { opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .landing-path, .landing-shimmer, .landing-dots span { animation: none; }
+  .landing-path { stroke-dasharray: none; }
+  .landing-rise { animation: none; opacity: 1; }
+}

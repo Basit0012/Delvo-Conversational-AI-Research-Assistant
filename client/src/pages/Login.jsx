@@ -156,7 +156,7 @@ export const Login = () => {
     try {
       setIsSubmitting(true);
       await login(email.trim(), password);
-      navigate('/', { replace: true });
+      navigate('/chat', { replace: true });
     } catch (err) {
       setErrorMessage(err.message || 'Invalid credentials. Please try again.');
     } finally {
