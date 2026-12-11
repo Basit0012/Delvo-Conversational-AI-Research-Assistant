@@ -1,27 +1,7 @@
 import React from 'react';
 import { PanelLeft, Search } from 'lucide-react';
 import Tooltip from './Tooltip';
-
-/**
- * Delvo Geometric Asterism logo mark
- */
-function BrandAsterismIcon({ className = 'h-4 w-4' }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={className}
-      aria-hidden="true"
-    >
-      <path d="M12 2v20M2 12h20M4.93 4.93l14.14 14.14M4.93 19.07l14.14-14.14" />
-      <circle cx="12" cy="12" r="1.5" fill="currentColor" />
-    </svg>
-  );
-}
+import DelvoLogo from '../DelvoLogo';
 
 /**
  * SidebarHeader Component
@@ -57,7 +37,7 @@ export function SidebarHeader({
             }}
             className="flex h-7 w-7 shrink-0 items-center justify-center border"
           >
-            <BrandAsterismIcon className="h-4 w-4" />
+            <DelvoLogo variant="glyph" size={16} />
           </span>
           <span
             style={{ color: 'var(--text-primary, #EBEBEF)' }}
@@ -77,7 +57,7 @@ export function SidebarHeader({
             }}
             className="flex h-7 w-7 shrink-0 items-center justify-center border cursor-default"
           >
-            <BrandAsterismIcon className="h-4 w-4" />
+            <DelvoLogo variant="glyph" size={16} />
           </span>
         </Tooltip>
       )}
