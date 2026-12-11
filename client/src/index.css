@@ -174,7 +174,9 @@
 /* ==========================================================================
    CSS RESET & BASE STYLES
    ========================================================================== */
-* {
+/* The landing page is excluded: this unlayered reset would otherwise override
+   Tailwind's layered spacing utilities (Tailwind preflight resets it instead). */
+*:not(.landing-root, .landing-root *) {
   box-sizing: border-box;
   margin: 0;
   padding: 0;
@@ -4666,3 +4668,32 @@ body,
   .upload-progress-bar { padding: 6px 12px; }
 }
 
+
+/* ==========================================================================
+   LANDING PAGE
+   Warm ink-and-paper palette drawn from the Ink Garden background.
+   ========================================================================== */
+.landing-root {
+  --l-ink: #0d0b09;
+  --l-paper: #ece3d3;
+  --l-muted: #a19684;
+  --l-amber: #e0a252;
+  --l-rule: #241f1a;
+  --l-rule-strong: #4a4136;
+  --color-primary: var(--l-paper);
+  --color-on-primary: var(--l-ink);
+  font-family: "Geist Variable", var(--font-family-ui);
+}
+
+.landing-rise {
+  opacity: 0;
+  animation: landing-rise 0.7s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+@keyframes landing-rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing-rise { animation: none; opacity: 1; }
+}

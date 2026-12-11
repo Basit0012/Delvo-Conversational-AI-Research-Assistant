@@ -210,7 +210,7 @@ export const Register = () => {
     try {
       setIsSubmitting(true);
       await register(username.trim(), email.trim(), password);
-      navigate('/', { replace: true });
+      navigate('/chat', { replace: true });
     } catch (err) {
       setErrorMessage(err.message || 'Registration failed. Please try again.');
     } finally {
