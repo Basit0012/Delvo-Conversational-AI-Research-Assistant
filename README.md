@@ -1,135 +1,75 @@
-# Delvo - Conversational AI Research Assistant
+# Delvo — research assistant
 
-> **Autonomous AI Research Platform with Real-Time Web Grounding & Live WebSocket Updates**
+Delvo answers research questions in a chat. An AI agent decides when to search the live web (Tavily) or the documents you upload to the chat, then writes an answer with numbered citations. Chats are saved per account.
 
-Delvo is an intelligent autonomous AI research assistant that decomposes complex investigative questions, executes real-time web navigation and empirical fact extraction, and synthesizes structured, cited research reports over low-latency bidirectional WebSockets.
+> **Status:** under active modernization. See [`docs/SRS.md`](docs/SRS.md) for the requirements and target design, and [`docs/AUDIT.md`](docs/AUDIT.md) for the known-issues register being worked through phase by phase.
 
----
+## What works today
+- Email and password accounts (bcrypt hashing, JWT sessions)
+- Chats: create, list, rename, archive, duplicate, delete
+- Answers from Mistral, with web search through Tavily when the question needs current facts
+- Upload PDF, DOCX, TXT or MD files to a chat and ask questions about them (Mistral embeddings)
+- Light and dark landing pages; terms and privacy pages (templates — need legal review before a public launch)
 
-## 🌟 Key Features
+## Not yet built
+Social, SAML or passkey sign-in; billing; teams and sharing; data export; token-by-token streaming and a working Stop button (coming in Phase 3).
 
-- **Autonomous Agentic Reasoning**: Built with LangChain & Mistral AI (`codestral-latest` / `mistral-medium`) with dynamic tool-calling heuristics.
-- **Real-Time Web Grounding**: Integrated Tavily Search API that automatically retrieves and cites current web sources when required by the query.
-- **Live Bidirectional WebSockets**: Real-time thinking pulses, low-latency Socket.IO delivery, citation assembly, and progressive response rendering.
-- **Authentication**:
-  - Email & Password with BCrypt salted hashing ($\ge 10$ rounds) and stateless JWT sessions
-  - *Planned Roadmap*: Biometric Hardware Passkeys (WebAuthn / FIDO2) and Enterprise SAML 2.0 SSO
-- **Apple-Grade Design System**:
-  - SF Pro / Inter typography stack with OpenType feature settings
-  - Kinetic smooth scrolling with reading progress bars and floating back-to-top controls
-  - Pure dark mode (`#000000`) and light mode (`#FFFFFF`)
-- **Comprehensive Legal Documentation**:
-  - [Terms of Service](client/src/pages/Terms.jsx) with sticky TOC sidebar
-  - [Privacy Policy](client/src/pages/Privacy.jsx) with strict **Zero-Data-Training guarantees**
+## Stack
 
----
+| Layer | Technology |
+|---|---|
+| Client | React 19, React Router 7, Vite 8, Tailwind CSS v4, shadcn primitives, Socket.IO client |
+| Server | Node.js (ESM), Express 4, Socket.IO 4, Mongoose 8, JWT, bcryptjs, multer |
+| AI | LangChain 0.3, `@langchain/mistralai`, `@tavily/core`, `mistral-embed` |
+| Database | MongoDB |
 
-## 📐 Architecture & System Maps
+Architecture diagrams: [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
-For full architectural blueprints, visual system topology maps, entity relationship diagrams, and WebSocket sequence flows, see **[ARCHITECTURE.md](ARCHITECTURE.md)**:
+## Getting started
 
-- **System Topology & Network Map**: Port bindings, protocol layers, and external cloud API boundaries.
-- **Codebase Directory & File Map**: Complete annotated repository tree.
-- **API, Route & Event Map**: Client routes, REST endpoints, and Socket.IO events.
-- **Data Flow Journey Map**: Prompt-to-citation data pipeline.
-
----
-
-## 🛠️ Tech Stack
-
-| Layer | Technologies |
-| :--- | :--- |
-| **Frontend** | React 18, Vite, React Router v6, Lucide Icons, Socket.IO Client, Vanilla CSS Design System |
-| **Backend** | Node.js, Express.js, Socket.IO, JWT, CORS |
-| **AI / Agentic** | LangChain, `@langchain/mistralai`, Tavily Search API |
-| **Database** | MongoDB, Mongoose ODM |
-| **Security** | BCrypt, JWT Bearer Auth, TLS 1.3, AES-256 |
-
----
-
-## 🚀 Getting Started
-
-### Prerequisites
-
-- [Node.js](https://nodejs.org/) (v18+ recommended)
-- [MongoDB](https://www.mongodb.com/) running locally on `mongodb://localhost:27017` or a MongoDB Atlas URI
-- API keys for:
-  - **Mistral AI**: `MISTRAL_API_KEY` ([console.mistral.ai](https://console.mistral.ai/))
-  - **Tavily Search**: `TAVILY_API_KEY` ([tavily.com](https://tavily.com/))
-
-### 1. Clone the Repository
+Prerequisites: Node.js 20+, MongoDB (local or Atlas), a [Mistral](https://console.mistral.ai/) API key, and optionally a [Tavily](https://tavily.com/) API key for web search.
 
 ```bash
 git clone https://github.com/Basit0012/Delvo-Conversational-AI-Research-Assistant.git
 cd Delvo-Conversational-AI-Research-Assistant
+npm --prefix server install
+npm --prefix client install
 ```
 
-### 2. Configure Environment Variables
+Copy `server/.env.example` to `server/.env` and `client/.env.example` to `client/.env`, then fill in:
 
-**Server (`server/.env`)**:
 ```env
+# server/.env
 PORT=5000
 CLIENT_URL=http://localhost:5173
 MONGODB_URI=mongodb://localhost:27017/delvo
-JWT_SECRET=your_super_secure_jwt_secret_key_here
+JWT_SECRET=<a long random string>
 JWT_EXPIRES_IN=7d
-
-# Mistral AI
-MISTRAL_API_KEY=your_mistral_api_key_here
-MISTRAL_MODEL=codestral-latest
-
-# Tavily Search API
-TAVILY_API_KEY=your_tavily_api_key_here
+MISTRAL_API_KEY=<your key>
+MISTRAL_MODEL=mistral-medium-latest
+TAVILY_API_KEY=<your key>
 ```
 
-**Client (`client/.env`)**:
 ```env
+# client/.env
 VITE_API_URL=http://localhost:5000
 ```
 
-### 3. Install Dependencies
+Run both in separate terminals:
 
 ```bash
-# Install server dependencies
-cd server
-npm install
-
-# Install client dependencies
-cd ../client
-npm install
+npm --prefix server run dev   # http://localhost:5000
+npm --prefix client run dev   # http://localhost:5173
 ```
 
-### 4. Run Locally
+## Checks
 
 ```bash
-# Start backend server (from server directory)
-cd server
-npm run dev
-
-# Start frontend dev server (from client directory in a separate terminal)
-cd client
-npm run dev
+npm --prefix server test      # node:test suites (currently need a running MongoDB; made offline in Phase 2)
+npm --prefix client run lint  # oxlint
+npm --prefix client run build
 ```
 
-- Frontend runs at: `http://localhost:5173`
-- Backend API runs at: `http://localhost:5000`
+## License
 
----
-
-## 🧪 Testing & Verification
-
-```bash
-# Run server test suites
-cd server
-npm test
-
-# Build client production bundle
-cd ../client
-npm run build
-```
-
----
-
-## 📄 License
-
-This project is licensed under the MIT License - see the LICENSE file for details.
+MIT. The repository has no `LICENSE` file yet; add one before publishing.
