@@ -198,10 +198,21 @@ Its core propulsion system utilizes a localized gravitational pulse drive.`;
       body: formData,
     });
 
-    assert.strictEqual(uploadRes.status, 201, `Document upload failed: ${uploadRes.status}`);
+    // Uploads are indexed in the background: 202 now, file:status when done.
+    assert.strictEqual(uploadRes.status, 202, `Document upload failed: ${uploadRes.status}`);
     const uploadData = await uploadRes.json();
     assert.ok(uploadData.file?._id, 'Upload must return file document');
-    assert.strictEqual(uploadData.file.status, 'ready');
+    const fileStatus = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Timed out waiting for file:status')), 60000);
+      socket1.on('file:status', (d) => {
+        if (d.fileId === uploadData.file._id) {
+          clearTimeout(timer);
+          resolve(d);
+        }
+      });
+    });
+    assert.strictEqual(fileStatus.status, 'ready', `Indexing failed: ${fileStatus.error}`);
+    uploadData.chunkCount = fileStatus.chunkCount;
     const chunkCount = uploadData.chunkCount || uploadData.file.chunkCount;
     assert.ok(chunkCount >= 1, 'File must be indexed into at least 1 chunk');
     console.log(`[PASS] 3.1 File uploaded and vector-indexed successfully (Chunks: ${chunkCount}).`);

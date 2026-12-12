@@ -72,15 +72,15 @@ describe('Rate limits and daily caps', () => {
     const { user, token } = await createUserWithToken();
     const chat = await Chat.create({ userId: user._id });
 
-    assert.strictEqual((await uploadTxt(baseUrl, chat._id, token)).status, 201);
-    assert.strictEqual((await uploadTxt(baseUrl, chat._id, token)).status, 201);
+    assert.strictEqual((await uploadTxt(baseUrl, chat._id, token)).status, 202);
+    assert.strictEqual((await uploadTxt(baseUrl, chat._id, token)).status, 202);
     const limited = await uploadTxt(baseUrl, chat._id, token);
     assert.strictEqual(limited.status, 429);
 
     // A different user has their own budget
     const other = await createUserWithToken();
     const otherChat = await Chat.create({ userId: other.user._id });
-    assert.strictEqual((await uploadTxt(baseUrl, otherChat._id, other.token)).status, 201);
+    assert.strictEqual((await uploadTxt(baseUrl, otherChat._id, other.token)).status, 202);
   });
 
   it('daily quota allows up to the cap, then refuses, per user and kind', async () => {

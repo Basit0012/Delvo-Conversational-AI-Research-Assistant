@@ -34,12 +34,12 @@ export const stopTestDb = async () => {
 
 /**
  * Start a full HTTP + Socket.IO server on an ephemeral port.
- * @param {{ runAgent?: Function }} [deps]
+ * @param {{ runAgentTurn?: Function }} [deps]
  */
 export const startTestServer = async (deps = {}) => {
   const { createServer } = await import('../../app.js');
   await Promise.all(mongoose.modelNames().map((name) => mongoose.model(name).init()));
-  const instance = createServer({ runAgent: deps.runAgent || fakeRunAgent });
+  const instance = createServer({ runAgentTurn: deps.runAgentTurn || fakeRunAgentTurn });
   await new Promise((resolve) => instance.server.listen(0, '127.0.0.1', resolve));
   const { port } = instance.server.address();
   return {
@@ -48,16 +48,22 @@ export const startTestServer = async (deps = {}) => {
     baseUrl: `http://127.0.0.1:${port}/api`,
     close: async () => {
       instance.throttle.stop();
+      instance.turns.cancelAll('test');
+      instance.ingestion.cancelAll();
+      await instance.ingestion.onIdle();
       await new Promise((resolve) => instance.io.close(() => resolve()));
     },
   };
 };
 
-export const fakeRunAgent = async ({ input }) => ({
-  reply: `Echo: ${input}`,
-  usedSearch: false,
-  sources: [],
-});
+/** Stand-in for runAgentTurn: streams "Echo: <input>" word by word. */
+export const fakeRunAgentTurn = async ({ input, onToken = () => {}, onStatus = () => {} }) => {
+  const content = `Echo: ${input}`;
+  onStatus('thinking');
+  onStatus('writing');
+  for (const word of content.split(/(?<= )/)) onToken(word);
+  return { content, sources: [], usedWebSearch: false, usedDocs: false, stopped: false };
+};
 
 /**
  * Deterministic embeddings: a 1024-d vector keyed on a few words, so similarity is predictable.

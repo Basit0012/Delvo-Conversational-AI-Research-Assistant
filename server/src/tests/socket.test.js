@@ -168,7 +168,7 @@ describe('Socket.IO hardening', () => {
 
   it('agent failures are reported with a generic error, not the internal message', async () => {
     const failing = await startTestServer({
-      runAgent: async () => {
+      runAgentTurn: async () => {
         throw new Error('SECRET upstream failure detail');
       },
     });

@@ -1,20 +1,29 @@
 import { z } from 'zod';
-import Chat from '../models/Chat.js';
+import Chat, { PLACEHOLDER_TITLES } from '../models/Chat.js';
 import Message from '../models/Message.js';
-import { runAgent as defaultRunAgent } from '../agent/index.js';
+import UploadedFile from '../models/UploadedFile.js';
+import { runAgentTurn as defaultRunAgentTurn, AgentStepLimitError } from '../agent/index.js';
+import { loadHistory } from '../agent/history.js';
+import { TimeoutError } from '../agent/abort.js';
 import { resolveUserIdFromToken } from '../middleware/auth.js';
 import { getLimits, MAX_MESSAGE_CHARS } from '../config/limits.js';
 import { isValidObjectId } from '../utils/http.js';
 import { consumeDailyQuota } from '../services/usageService.js';
+import { TurnManager } from '../services/turnManager.js';
+
+const objectId = z.string().refine(isValidObjectId, 'Invalid chat ID');
 
 const messageSendSchema = z.object({
-  chatId: z.string().refine(isValidObjectId, 'Invalid chat ID'),
+  chatId: objectId,
   content: z
     .string()
     .trim()
     .min(1, 'Message content cannot be empty')
     .max(MAX_MESSAGE_CHARS, `Message content cannot exceed ${MAX_MESSAGE_CHARS} characters`),
+  clientId: z.string().max(100).optional(),
 });
+
+const messageCancelSchema = z.object({ chatId: objectId });
 
 /**
  * Fixed-window per-key counter. Kept in memory: it only needs to survive the life of
@@ -51,13 +60,30 @@ export const createThrottle = ({ windowMs, max, now = () => Date.now() }) => {
   };
 };
 
+const autoTitleFrom = (content) => {
+  const firstLine = content.split('\n').find((l) => l.trim()) || content;
+  const clean = firstLine.replace(/\s+/g, ' ').trim();
+  return clean.length > 60 ? `${clean.slice(0, 57).trimEnd()}...` : clean;
+};
+
 /**
- * Configure Socket.IO authentication and real-time chat event handlers
+ * Configure Socket.IO authentication and real-time chat event handlers.
+ *
+ * Protocol (SRS §5.3):
+ *   C→S message:send {chatId, content, clientId?}   C→S message:cancel {chatId}
+ *   S→C message:received {chatId, message, clientId?}
+ *   S→C agent:status {chatId, turnId, phase, detail?}
+ *   S→C agent:token {chatId, turnId, delta}
+ *   S→C message:response {chatId, turnId, message}
+ *   S→C agent:error {chatId, turnId?, code, message}
+ *   S→C chat:updated {chat}
+ *
  * @param {import('socket.io').Server} io
- * @param {{ runAgent?: typeof defaultRunAgent }} [deps] - injectable for tests
+ * @param {{ runAgentTurn?: Function, turns?: TurnManager }} [deps]
  */
 export const setupSocketIO = (io, deps = {}) => {
-  const runAgent = deps.runAgent || defaultRunAgent;
+  const runAgentTurn = deps.runAgentTurn || defaultRunAgentTurn;
+  const turns = deps.turns || new TurnManager();
   const limits = getLimits();
   const throttle = createThrottle({
     windowMs: limits.socketMessageWindowMs,
@@ -97,98 +123,144 @@ export const setupSocketIO = (io, deps = {}) => {
     socket.join(userRoom);
     console.log(`[Socket.IO]: User authenticated (${socket.userId}) joined room ${userRoom}`);
 
-    const replyError = (chatId, error) => {
-      socket.emit('agent:error', {
-        error,
+    const sendError = (chatId, code, message, { turnId, toRoom = false } = {}) => {
+      const payload = {
         chatId: typeof chatId === 'string' && isValidObjectId(chatId) ? chatId : null,
-      });
+        ...(turnId ? { turnId } : {}),
+        code,
+        message,
+        error: message, // alias kept for clients written against the Phase 2 payload
+      };
+      (toRoom ? io.to(userRoom) : socket).emit('agent:error', payload);
     };
 
-    /**
-     * Handle incoming chat message
-     */
     socket.on('message:send', async (payload) => {
       const rawChatId = payload && typeof payload === 'object' ? payload.chatId : undefined;
+      let turn = null;
       try {
         const parsed = messageSendSchema.safeParse(payload);
         if (!parsed.success) {
-          return replyError(rawChatId, parsed.error.issues[0]?.message || 'Invalid message payload');
+          return sendError(rawChatId, 'INVALID_PAYLOAD', parsed.error.issues[0]?.message || 'Invalid message payload');
         }
-        const { chatId, content } = parsed.data;
+        const { chatId, content, clientId } = parsed.data;
 
         if (!throttle.take(socket.userId)) {
-          return replyError(chatId, 'You are sending messages too quickly. Please wait a moment.');
+          return sendError(chatId, 'RATE_LIMITED', 'You are sending messages too quickly. Please wait a moment.');
         }
 
-        // Validate chat ownership
         const chat = await Chat.findOne({ _id: chatId, userId: socket.userId });
         if (!chat) {
-          return replyError(chatId, 'Chat not found or access denied');
+          return sendError(chatId, 'NOT_FOUND', 'Chat not found or access denied');
         }
+
+        turn = turns.begin({ chatId, userId: socket.userId, socketId: socket.id });
+        if (!turn) {
+          return sendError(
+            chatId,
+            'TURN_IN_PROGRESS',
+            'Delvo is still answering in this chat. Wait for it to finish or stop it first.'
+          );
+        }
+        const { turnId, signal } = turn;
 
         if (!(await consumeDailyQuota(socket.userId, 'message'))) {
-          return replyError(chatId, 'Daily message limit reached. Please try again tomorrow.');
+          return sendError(chatId, 'DAILY_LIMIT', 'Daily message limit reached. Please try again tomorrow.');
         }
 
-        // 1. Save incoming user message to MongoDB before agent processing
-        const userMessage = await Message.create({
-          chatId: chat._id,
-          role: 'user',
-          content,
-          usedSearch: false,
-          sources: [],
-        });
+        // History is read before the new message is stored, so it never contains it.
+        const [history, hasDocs] = await Promise.all([
+          loadHistory(chat._id),
+          UploadedFile.exists({ chatId: chat._id, status: 'ready' }),
+        ]);
 
-        // Notify user socket that message is saved and processing started
-        io.to(userRoom).emit('message:received', userMessage);
-        io.to(userRoom).emit('agent:thinking', { chatId: chat._id });
+        const userMessage = await Message.create({ chatId: chat._id, role: 'user', content });
+        io.to(userRoom).emit('message:received', { chatId, message: userMessage, ...(clientId ? { clientId } : {}) });
 
-        // 2. Invoke Delvo AI Agent (with automatic multi-turn context from DB)
-        const agentResult = await runAgent({
+        // Auto-title on the first message (AGT-13). The filter makes it a no-op once titled.
+        if (PLACEHOLDER_TITLES.includes(chat.title)) {
+          const titled = await Chat.findOneAndUpdate(
+            { _id: chat._id, title: { $in: PLACEHOLDER_TITLES } },
+            { $set: { title: autoTitleFrom(content) } },
+            { new: true }
+          );
+          if (titled) io.to(userRoom).emit('chat:updated', { chat: titled });
+        }
+
+        const emitStatus = (phase, detail) =>
+          io.to(userRoom).emit('agent:status', { chatId, turnId, phase, ...(detail ? { detail: String(detail).slice(0, 200) } : {}) });
+        const emitToken = (delta) => io.to(userRoom).emit('agent:token', { chatId, turnId, delta });
+
+        const result = await runAgentTurn({
           input: content,
+          history,
           chatId: chat._id,
+          hasDocs: Boolean(hasDocs),
+          signal,
+          onToken: emitToken,
+          onStatus: emitStatus,
         });
 
-        // 3. Save assistant's reply to MongoDB with search flags & citations
+        if (turn.reason() === 'chat_deleted' || !(await Chat.exists({ _id: chat._id }))) {
+          return; // the chat is gone: store nothing (AGT-11)
+        }
+        if (result.stopped && !result.content.trim()) {
+          io.to(userRoom).emit('message:response', { chatId, turnId, message: null, stopped: true });
+          return;
+        }
+
         const assistantMessage = await Message.create({
           chatId: chat._id,
           role: 'assistant',
-          content: agentResult.reply,
-          usedSearch: agentResult.usedSearch,
-          sources: agentResult.sources || [],
+          content: result.content,
+          sources: result.sources,
+          usedWebSearch: result.usedWebSearch,
+          usedDocs: result.usedDocs,
+          usedSearch: result.usedWebSearch || result.usedDocs,
+          stopped: result.stopped,
         });
+        await Chat.updateOne({ _id: chat._id }, { $set: { updatedAt: new Date() } });
 
-        // Update chat updatedAt timestamp and set title if default
-        if (chat.title === 'New Chat') {
-          chat.title = content.slice(0, 40) + (content.length > 40 ? '...' : '');
-        }
-        chat.updatedAt = new Date();
-        await chat.save();
-
-        // 4. Emit the assistant's reply back to the user's specific room (not broadcast)
-        io.to(userRoom).emit('message:response', {
-          message: assistantMessage,
-          chatId: chat._id,
-        });
-
+        io.to(userRoom).emit('message:response', { chatId, turnId, message: assistantMessage });
         console.log(
-          `[Socket.IO]: Dispatched agent response for chat ${chat._id} (search: ${agentResult.usedSearch})`
+          `[Socket.IO]: Turn ${turnId} for chat ${chatId} ${result.stopped ? 'stopped' : 'done'} ` +
+            `(web: ${result.usedWebSearch}, docs: ${result.usedDocs}, sources: ${result.sources.length})`
         );
       } catch (error) {
+        if (turn?.reason() === 'chat_deleted') return;
         console.error('[Socket.IO message:send Error]:', error);
-        io.to(userRoom).emit('agent:error', {
-          error: 'Failed to process message with AI agent',
-          chatId: typeof rawChatId === 'string' && isValidObjectId(rawChatId) ? rawChatId : null,
+        const isTimeout = error instanceof TimeoutError || error?.name === 'TimeoutError';
+        const message = isTimeout
+          ? 'The AI model took too long to respond. Please try again.'
+          : error instanceof AgentStepLimitError
+            ? 'Delvo could not finish this answer. Please try rephrasing your question.'
+            : 'Failed to process message with AI agent';
+        sendError(rawChatId, isTimeout ? 'AGENT_TIMEOUT' : 'AGENT_FAILED', message, {
+          turnId: turn?.turnId,
+          toRoom: true,
         });
+      } finally {
+        turn?.release();
       }
     });
 
+    socket.on('message:cancel', (payload) => {
+      const parsed = messageCancelSchema.safeParse(payload);
+      if (!parsed.success) {
+        return sendError(payload?.chatId, 'INVALID_PAYLOAD', 'Invalid cancel payload');
+      }
+      const aborted = turns.cancel(parsed.data.chatId, socket.userId, 'user');
+      if (aborted) console.log(`[Socket.IO]: Turn in chat ${parsed.data.chatId} stopped by user`);
+    });
+
     socket.on('disconnect', () => {
-      console.log(`[Socket.IO]: User disconnected (${socket.userId})`);
+      const aborted = turns.cancelForSocket(socket.id);
+      console.log(
+        `[Socket.IO]: User disconnected (${socket.userId})${aborted ? `, aborted ${aborted} running turn(s)` : ''}`
+      );
     });
   });
 
-  return { throttle };
+  return { throttle, turns };
 };
 
 export default setupSocketIO;
