@@ -12,7 +12,6 @@ const fileChunkSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Chat',
       required: [true, 'Chat ID is required'],
-      index: true,
     },
     text: {
       type: String,

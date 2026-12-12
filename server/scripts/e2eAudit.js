@@ -5,12 +5,12 @@ import { io as ClientIO } from 'socket.io-client';
 import mongoose from 'mongoose';
 import assert from 'node:assert';
 
-import { connectDB } from '../config/db.js';
-import User from '../models/User.js';
-import Chat from '../models/Chat.js';
-import Message from '../models/Message.js';
-import UploadedFile from '../models/UploadedFile.js';
-import FileChunk from '../models/FileChunk.js';
+import { connectDB } from '../src/config/db.js';
+import User from '../src/models/User.js';
+import Chat from '../src/models/Chat.js';
+import Message from '../src/models/Message.js';
+import UploadedFile from '../src/models/UploadedFile.js';
+import FileChunk from '../src/models/FileChunk.js';
 
 const BASE_URL = 'http://localhost:5000';
 const TEST_TIMESTAMP = Date.now();

@@ -1,125 +1,68 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert';
-import http from 'http';
 import mongoose from 'mongoose';
-import dotenv from 'dotenv';
-dotenv.config();
-
-// Ensure test environment before importing app so index.js does not start standalone listener
-process.env.NODE_ENV = 'test';
-
+import {
+  startTestDb,
+  stopTestDb,
+  startTestServer,
+  createUserWithToken,
+  jsonRequest,
+} from './helpers/testEnv.js';
 import { connectDB } from '../config/db.js';
-import { getJwtSecret } from '../config/jwt.js';
 import User from '../models/User.js';
 import Chat from '../models/Chat.js';
 import Message from '../models/Message.js';
 import UploadedFile from '../models/UploadedFile.js';
 import FileChunk from '../models/FileChunk.js';
-import jwt from 'jsonwebtoken';
+import { searchFileChunks } from '../services/embeddingService.js';
 
-describe('Phase 2 — Data Integrity & Backend Performance Verification', () => {
-  let app;
-  let server;
+describe('Data integrity & route validation', () => {
+  let srv;
   let baseUrl;
   let testUser;
   let userToken;
-  const createdChatIds = [];
 
   before(async () => {
-    const appModule = await import('../index.js');
-    app = appModule.app;
-    await connectDB();
-
-    server = http.createServer(app);
-    await new Promise((resolve) => server.listen(0, resolve));
-    const port = server.address().port;
-    baseUrl = `http://localhost:${port}/api`;
-
-    // Create test user
-    const testEmail = `data_integrity_${Date.now()}@delvo.ai`;
-    testUser = await User.create({
-      username: 'DataTester',
-      email: testEmail,
-      password: 'SecurePassword123!',
-    });
-
-    const secret = getJwtSecret();
-    userToken = jwt.sign({ userId: testUser._id }, secret, { expiresIn: '1h' });
+    await startTestDb();
+    srv = await startTestServer();
+    baseUrl = srv.baseUrl;
+    ({ user: testUser, token: userToken } = await createUserWithToken());
   });
 
   after(async () => {
-    if (createdChatIds.length > 0) {
-      await FileChunk.deleteMany({ chatId: { $in: createdChatIds } });
-      await UploadedFile.deleteMany({ chatId: { $in: createdChatIds } });
-      await Message.deleteMany({ chatId: { $in: createdChatIds } });
-      await Chat.deleteMany({ _id: { $in: createdChatIds } });
-    }
-    if (testUser) {
-      await User.findByIdAndDelete(testUser._id);
-    }
-    if (server) {
-      await new Promise((resolve) => server.close(resolve));
-    }
-    await mongoose.disconnect();
+    await srv?.close();
+    await stopTestDb();
   });
 
-  it('1. Email validation in User model should accept modern 4+ character TLDs and reject invalid formats', async () => {
-    // Valid emails with 2, 3, 4, 5, 10+ char TLDs
-    const validEmails = [
-      `test_${Date.now()}_1@example.io`,
-      `test_${Date.now()}_2@delvo.ai`,
-      `test_${Date.now()}_3@startup.info`,
-      `test_${Date.now()}_4@company.cloud`,
-      `test_${Date.now()}_5@research.technology`,
-    ];
-
-    for (const email of validEmails) {
-      const u = new User({
-        username: 'ValidUser',
-        email,
-        password: 'Password123!',
-      });
-      const validationError = u.validateSync();
-      assert.strictEqual(validationError, undefined, `Email "${email}" should be valid`);
+  it('User email validation accepts modern TLDs and rejects invalid formats', () => {
+    const valid = ['a@example.io', 'b@delvo.ai', 'c@startup.info', 'd@company.cloud', 'e@research.technology'];
+    for (const email of valid) {
+      const u = new User({ username: 'ValidUser', email, password: 'Password123!' });
+      assert.strictEqual(u.validateSync(), undefined, `Email "${email}" should be valid`);
     }
-
-    // Invalid emails that must be rejected
-    const invalidEmails = [
-      'plainaddress',
-      '@missingusername.com',
-      'username@.com',
-      'username@domain',
-      'username@domain.c', // 1-character TLD is invalid
-      'username@domain..com',
-    ];
-
-    for (const email of invalidEmails) {
-      const u = new User({
-        username: 'InvalidUser',
-        email,
-        password: 'Password123!',
-      });
-      const err = u.validateSync();
-      assert.ok(err?.errors?.email, `Email "${email}" should fail validation`);
+    const invalid = ['plainaddress', '@missing.com', 'u@.com', 'u@domain', 'u@domain.c', 'u@domain..com'];
+    for (const email of invalid) {
+      const u = new User({ username: 'InvalidUser', email, password: 'Password123!' });
+      assert.ok(u.validateSync()?.errors?.email, `Email "${email}" should fail validation`);
     }
   });
 
-  it('2. DELETE /api/chats/:id must cascade delete messages, uploaded files, and vector chunks', async () => {
-    // 1. Create a chat thread
-    const chat = await Chat.create({
-      userId: testUser._id,
-      title: 'Cascade Delete Test Chat',
-    });
-    createdChatIds.push(chat._id);
+  it('redundant single-field indexes are gone; compound indexes remain', () => {
+    const hasIndex = (model, keys) =>
+      model.schema.indexes().some(([fields]) => JSON.stringify(fields) === JSON.stringify(keys));
 
-    // 2. Create message in chat
-    const msg = await Message.create({
-      chatId: chat._id,
-      role: 'user',
-      content: 'Hello cascade test',
-    });
+    assert.ok(!hasIndex(Chat, { userId: 1 }));
+    assert.ok(hasIndex(Chat, { userId: 1, updatedAt: -1 }));
+    assert.ok(!hasIndex(Message, { chatId: 1 }));
+    assert.ok(hasIndex(Message, { chatId: 1, createdAt: 1 }));
+    assert.ok(!hasIndex(FileChunk, { chatId: 1 }));
+    assert.ok(hasIndex(FileChunk, { chatId: 1, fileId: 1 }));
+    assert.ok(!hasIndex(UploadedFile, { status: 1 }));
+  });
 
-    // 3. Create uploaded file record
+  it('DELETE /api/chats/:id cascades messages, uploaded files and vector chunks', async () => {
+    const chat = await Chat.create({ userId: testUser._id, title: 'Cascade Delete Test Chat' });
+    await Message.create({ chatId: chat._id, role: 'user', content: 'Hello cascade test' });
     const file = await UploadedFile.create({
       chatId: chat._id,
       userId: testUser._id,
@@ -129,101 +72,145 @@ describe('Phase 2 — Data Integrity & Backend Performance Verification', () => 
       status: 'ready',
       chunkCount: 2,
     });
-
-    // 4. Create vector chunks for this chat and file
-    const dummyVec = new Array(1024).fill(0.01);
+    const vec = new Array(1024).fill(0.01);
     await FileChunk.insertMany([
-      {
-        chatId: chat._id,
-        fileId: file._id,
-        text: 'Chunk 1 content',
-        embedding: dummyVec,
-        chunkIndex: 0,
-        metadata: { fileName: file.fileName },
-      },
-      {
-        chatId: chat._id,
-        fileId: file._id,
-        text: 'Chunk 2 content',
-        embedding: dummyVec,
-        chunkIndex: 1,
-        metadata: { fileName: file.fileName },
-      },
+      { chatId: chat._id, fileId: file._id, text: 'Chunk 1', embedding: vec, chunkIndex: 0 },
+      { chatId: chat._id, fileId: file._id, text: 'Chunk 2', embedding: vec, chunkIndex: 1 },
     ]);
 
-    // Verify records exist in MongoDB before delete
-    assert.strictEqual(await Message.countDocuments({ chatId: chat._id }), 1);
-    assert.strictEqual(await UploadedFile.countDocuments({ chatId: chat._id }), 1);
-    assert.strictEqual(await FileChunk.countDocuments({ chatId: chat._id }), 2);
+    const del = await jsonRequest(`${baseUrl}/chats/${chat._id}`, { method: 'DELETE', token: userToken });
+    assert.strictEqual(del.status, 200);
+    assert.strictEqual(del.data.chatId, chat._id.toString());
 
-    // 5. Send DELETE request
-    const delRes = await fetch(`${baseUrl}/chats/${chat._id}`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${userToken}` },
-    });
-
-    assert.strictEqual(delRes.status, 200);
-    const delData = await delRes.json();
-    assert.strictEqual(delData.chatId, chat._id.toString());
-
-    // 6. Verify full cascade cleanup in MongoDB
-    assert.strictEqual(await Chat.findById(chat._id), null, 'Chat document must be deleted');
-    assert.strictEqual(await Message.countDocuments({ chatId: chat._id }), 0, 'Messages must be deleted');
-    assert.strictEqual(await UploadedFile.countDocuments({ chatId: chat._id }), 0, 'Uploaded files must be deleted');
-    assert.strictEqual(await FileChunk.countDocuments({ chatId: chat._id }), 0, 'File chunks must be deleted');
+    assert.strictEqual(await Chat.findById(chat._id), null);
+    assert.strictEqual(await Message.countDocuments({ chatId: chat._id }), 0);
+    assert.strictEqual(await UploadedFile.countDocuments({ chatId: chat._id }), 0);
+    assert.strictEqual(await FileChunk.countDocuments({ chatId: chat._id }), 0);
   });
 
-  it('3. connectDB should fail fast in production if neither MONGODB_URI nor MONGO_URI is set', async () => {
-    const originalNodeEnv = process.env.NODE_ENV;
-    const originalMongoUri = process.env.MONGO_URI;
-    const originalMongodbUri = process.env.MONGODB_URI;
-
+  it('connectDB fails fast in production without MONGODB_URI/MONGO_URI', async () => {
+    const saved = { ...process.env };
     try {
       process.env.NODE_ENV = 'production';
       delete process.env.MONGO_URI;
       delete process.env.MONGODB_URI;
-
-      await assert.rejects(
-        async () => connectDB(),
-        /Refusing to default to localhost in production/
-      );
+      await assert.rejects(() => connectDB(), /Refusing to default to localhost in production/);
     } finally {
-      process.env.NODE_ENV = originalNodeEnv;
-      if (originalMongoUri) process.env.MONGO_URI = originalMongoUri;
-      if (originalMongodbUri) process.env.MONGODB_URI = originalMongodbUri;
+      process.env.NODE_ENV = saved.NODE_ENV;
+      process.env.MONGODB_URI = saved.MONGODB_URI;
     }
   });
 
-  it('4. DELETE /api/chats/:id should validate ObjectId format and enforce user ownership', async () => {
-    // 4.1 Invalid ObjectId format returns 400
-    const badIdRes = await fetch(`${baseUrl}/chats/not-a-valid-object-id`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${userToken}` },
-    });
-    assert.strictEqual(badIdRes.status, 400);
-    const badIdData = await badIdRes.json();
-    assert.match(badIdData.error, /Invalid chat ID format/);
-
-    // 4.2 Non-existent or unauthorized chat ID returns 404
-    const nonExistentId = new mongoose.Types.ObjectId();
-    const notFoundRes = await fetch(`${baseUrl}/chats/${nonExistentId}`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${userToken}` },
-    });
-    assert.strictEqual(notFoundRes.status, 404);
+  it('every :id / :chatId / :fileId route rejects malformed ObjectIds with 400', async () => {
+    const validChat = await Chat.create({ userId: testUser._id });
+    const requests = [
+      ['GET', '/chats/not-an-id'],
+      ['PATCH', '/chats/not-an-id'],
+      ['DELETE', '/chats/not-an-id'],
+      ['POST', '/chats/not-an-id/duplicate'],
+      ['GET', '/chats/not-an-id/files'],
+      ['POST', '/chats/not-an-id/files'],
+      ['DELETE', '/chats/not-an-id/files/also-bad'],
+      ['DELETE', `/chats/${validChat._id}/files/also-bad`],
+      ['GET', '/chats/%7B%22%24gt%22%3A%22%22%7D'],
+    ];
+    for (const [method, path] of requests) {
+      const res = await jsonRequest(`${baseUrl}${path}`, {
+        method,
+        token: userToken,
+        body: method === 'PATCH' ? { title: 'x' } : undefined,
+      });
+      assert.strictEqual(res.status, 400, `${method} ${path} should be 400`);
+      assert.match(res.data.error, /Invalid (chat|file) ID format/);
+    }
   });
 
-  it('5. searchFileChunks should return empty array early when no chunks exist for chat', async () => {
-    const { searchFileChunks } = await import('../services/embeddingService.js');
-    const emptyChatId = new mongoose.Types.ObjectId();
-    const results = await searchFileChunks({ chatId: emptyChatId, query: 'quantum computing' });
+  it("chat routes enforce ownership (404 for another user's chat)", async () => {
+    const { token: otherToken } = await createUserWithToken();
+    const chat = await Chat.create({ userId: testUser._id, title: 'Private' });
+    for (const [method, path] of [
+      ['GET', `/chats/${chat._id}`],
+      ['PATCH', `/chats/${chat._id}`],
+      ['DELETE', `/chats/${chat._id}`],
+      ['POST', `/chats/${chat._id}/duplicate`],
+      ['GET', `/chats/${chat._id}/files`],
+    ]) {
+      const res = await jsonRequest(`${baseUrl}${path}`, {
+        method,
+        token: otherToken,
+        body: method === 'PATCH' ? { title: 'hijack' } : undefined,
+      });
+      assert.strictEqual(res.status, 404, `${method} ${path} should be 404 for non-owner`);
+    }
+    assert.strictEqual((await Chat.findById(chat._id)).title, 'Private');
+  });
+
+  it('PATCH /api/chats/:id validates types and lengths', async () => {
+    const chat = await Chat.create({ userId: testUser._id });
+    const url = `${baseUrl}/chats/${chat._id}`;
+    const bad = [
+      { title: 'x'.repeat(101) },
+      { title: 123 },
+      { rawPrompt: 'x'.repeat(10001) },
+      { projectId: 'p'.repeat(101) },
+      { projectId: { $ne: null } },
+      { isArchived: 'yes' },
+    ];
+    for (const body of bad) {
+      const res = await jsonRequest(url, { method: 'PATCH', token: userToken, body });
+      assert.strictEqual(res.status, 400, `${JSON.stringify(body).slice(0, 60)} should be 400`);
+    }
+
+    const ok = await jsonRequest(url, {
+      method: 'PATCH',
+      token: userToken,
+      body: { title: ' Renamed ', projectId: 'proj-1', isArchived: true, rawPrompt: 'hi' },
+    });
+    assert.strictEqual(ok.status, 200);
+    assert.strictEqual(ok.data.chat.title, 'Renamed');
+    assert.strictEqual(ok.data.chat.projectId, 'proj-1');
+    assert.strictEqual(ok.data.chat.isArchived, true);
+  });
+
+  it('PATCH runs schema validators (runValidators: true)', async () => {
+    const chat = await Chat.create({ userId: testUser._id });
+    await assert.rejects(
+      () =>
+        Chat.findOneAndUpdate(
+          { _id: chat._id },
+          { $set: { rawPrompt: 'x'.repeat(10001) } },
+          { new: true, runValidators: true }
+        ),
+      /Prompt cannot exceed/
+    );
+  });
+
+  it('500 responses do not leak internal error messages', async () => {
+    const originalFind = Chat.find;
+    Chat.find = () => {
+      throw new Error('SECRET-INTERNAL-DETAIL mongodb://user:pass@host');
+    };
+    try {
+      const res = await jsonRequest(`${baseUrl}/chats`, { token: userToken });
+      assert.strictEqual(res.status, 500);
+      assert.doesNotMatch(JSON.stringify(res.data), /SECRET-INTERNAL-DETAIL|mongodb:\/\//);
+    } finally {
+      Chat.find = originalFind;
+    }
+  });
+
+  it('unknown routes return a generic 404 that does not echo the URL', async () => {
+    const res = await jsonRequest(`${baseUrl}/nope/<script>`);
+    assert.strictEqual(res.status, 404);
+    assert.doesNotMatch(res.data.error, /script/);
+  });
+
+  it('searchFileChunks returns [] early when the chat has no chunks', async () => {
+    const results = await searchFileChunks({ chatId: new mongoose.Types.ObjectId(), query: 'quantum' });
     assert.deepStrictEqual(results, []);
   });
 
-  it('6. searchFileChunks query is capped at 500 chunks to prevent memory exhaustion', async () => {
-    const { searchFileChunks } = await import('../services/embeddingService.js');
-    const dummyChatId = new mongoose.Types.ObjectId();
-
+  it('searchFileChunks caps the chunk query at 500', async () => {
     const originalFind = FileChunk.find;
     let capturedLimit = null;
     FileChunk.find = function (...args) {
@@ -235,13 +222,11 @@ describe('Phase 2 — Data Integrity & Backend Performance Verification', () => 
       };
       return query;
     };
-
     try {
-      await searchFileChunks({ chatId: dummyChatId, query: 'test query' });
+      await searchFileChunks({ chatId: new mongoose.Types.ObjectId(), query: 'test query' });
     } finally {
       FileChunk.find = originalFind;
     }
-
-    assert.strictEqual(capturedLimit, 500, 'Query should explicitly limit chunks to 500');
+    assert.strictEqual(capturedLimit, 500);
   });
 });

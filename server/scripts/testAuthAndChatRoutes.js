@@ -3,11 +3,13 @@ dotenv.config();
 
 import http from 'http';
 import mongoose from 'mongoose';
-import { app } from '../index.js';
-import { connectDB } from '../config/db.js';
-import User from '../models/User.js';
-import Chat from '../models/Chat.js';
-import Message from '../models/Message.js';
+import { createApp } from '../src/app.js';
+
+const app = createApp();
+import { connectDB } from '../src/config/db.js';
+import User from '../src/models/User.js';
+import Chat from '../src/models/Chat.js';
+import Message from '../src/models/Message.js';
 
 const TEST_PORT = 5088;
 

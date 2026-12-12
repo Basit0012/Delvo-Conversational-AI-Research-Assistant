@@ -1,7 +1,7 @@
 import dotenv from 'dotenv';
 dotenv.config();
 
-import { runAgent, formatChatHistory } from '../agent/index.js';
+import { runAgent, formatChatHistory } from '../src/agent/index.js';
 import { HumanMessage, AIMessage } from '@langchain/core/messages';
 
 async function testDelvoAgent() {

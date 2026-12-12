@@ -6,6 +6,17 @@ import FileChunk from '../models/FileChunk.js';
 import { getEmbeddings } from './embeddingService.js';
 
 /**
+ * An error whose message is safe to show to the end user (it describes the user's file,
+ * not server internals). Anything else is reported with a generic message.
+ */
+export class UserFacingError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'UserFacingError';
+  }
+}
+
+/**
  * Extract clean plain text from an uploaded file buffer.
  * Gracefully throws informative user-facing errors on corrupted files or empty/scanned PDFs.
  * 
@@ -16,7 +27,7 @@ import { getEmbeddings } from './embeddingService.js';
  */
 export const extractTextFromFile = async (buffer, fileName, mimeType = '') => {
   if (!buffer || buffer.length === 0) {
-    throw new Error('Uploaded file is empty (0 bytes).');
+    throw new UserFacingError('Uploaded file is empty (0 bytes).');
   }
 
   const ext = path.extname(fileName || '').toLowerCase();
@@ -30,11 +41,11 @@ export const extractTextFromFile = async (buffer, fileName, mimeType = '') => {
       extractedText = result?.text || '';
     } catch (pdfErr) {
       console.error(`[PDF Extraction Error] ${fileName}:`, pdfErr);
-      throw new Error(`Failed to parse PDF "${fileName}". The file may be password-protected or corrupted.`);
+      throw new UserFacingError(`Failed to parse PDF "${fileName}". The file may be password-protected or corrupted.`);
     }
 
     if (!extractedText || !extractedText.trim()) {
-      throw new Error(
+      throw new UserFacingError(
         `No extractable text found in "${fileName}". Scanned, image-only, or encrypted PDFs cannot be read without OCR.`
       );
     }
@@ -49,11 +60,11 @@ export const extractTextFromFile = async (buffer, fileName, mimeType = '') => {
       extractedText = result?.value || '';
     } catch (docxErr) {
       console.error(`[DOCX Extraction Error] ${fileName}:`, docxErr);
-      throw new Error(`Failed to read Word document "${fileName}". The file appears to be corrupted.`);
+      throw new UserFacingError(`Failed to read Word document "${fileName}". The file appears to be corrupted.`);
     }
 
     if (!extractedText || !extractedText.trim()) {
-      throw new Error(`No extractable text found in Word document "${fileName}".`);
+      throw new UserFacingError(`No extractable text found in Word document "${fileName}".`);
     }
   } else if (
     ext === '.txt' ||
@@ -64,14 +75,14 @@ export const extractTextFromFile = async (buffer, fileName, mimeType = '') => {
     try {
       extractedText = buffer.toString('utf-8');
     } catch (txtErr) {
-      throw new Error(`Failed to decode text file "${fileName}". Ensure it is UTF-8 encoded.`);
+      throw new UserFacingError(`Failed to decode text file "${fileName}". Ensure it is UTF-8 encoded.`);
     }
 
     if (!extractedText || !extractedText.trim()) {
-      throw new Error(`Text file "${fileName}" is empty or contains no readable characters.`);
+      throw new UserFacingError(`Text file "${fileName}" is empty or contains no readable characters.`);
     }
   } else {
-    throw new Error(`Unsupported file format "${ext}". Supported types are .pdf, .docx, .txt, .md.`);
+    throw new UserFacingError(`Unsupported file format "${ext}". Supported types are .pdf, .docx, .txt, .md.`);
   }
 
   return extractedText.trim();
@@ -117,7 +128,7 @@ export const processAndIndexFile = async ({ fileRecord, buffer }) => {
     // 2. Chunk text
     const chunks = await chunkDocumentText(text);
     if (chunks.length === 0) {
-      throw new Error('Document produced no text chunks after splitting.');
+      throw new UserFacingError('Document produced no text chunks after splitting.');
     }
 
     // 3. Generate embeddings in batches of 16 to respect rate limits
@@ -158,15 +169,30 @@ export const processAndIndexFile = async ({ fileRecord, buffer }) => {
       status: 'ready',
     };
   } catch (error) {
-    console.error(`[RAG File Processor Error] ${fileRecord.fileName}:`, error.message);
-    fileRecord.status = 'failed';
-    fileRecord.errorMessage = error.message;
-    await fileRecord.save();
+    console.error(`[RAG File Processor Error] ${fileRecord.fileName}:`, error);
+
+    // Best-effort cleanup and status update. Failures here are logged but must never
+    // replace the original error, which is what the caller needs to report.
+    try {
+      await FileChunk.deleteMany({ fileId: fileRecord._id });
+    } catch (cleanupErr) {
+      console.error(`[RAG File Processor Cleanup Error] ${fileRecord._id}:`, cleanupErr);
+    }
+    try {
+      fileRecord.status = 'failed';
+      fileRecord.chunkCount = 0;
+      fileRecord.errorMessage =
+        error instanceof UserFacingError ? error.message : 'Failed to process document.';
+      await fileRecord.save();
+    } catch (saveErr) {
+      console.error(`[RAG File Processor Status Error] ${fileRecord._id}:`, saveErr);
+    }
     throw error;
   }
 };
 
 export default {
+  UserFacingError,
   extractTextFromFile,
   chunkDocumentText,
   processAndIndexFile,

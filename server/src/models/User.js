@@ -1,6 +1,12 @@
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 
+export const BCRYPT_COST = 12;
+export const PASSWORD_MIN_LENGTH = 8;
+// bcrypt only uses the first 72 bytes of the input; longer passwords are rejected
+// rather than silently truncated.
+export const PASSWORD_MAX_BYTES = 72;
+
 const userSchema = new mongoose.Schema(
   {
     username: {
@@ -16,6 +22,7 @@ const userSchema = new mongoose.Schema(
       unique: true,
       lowercase: true,
       trim: true,
+      maxlength: [254, 'Email is too long'],
       match: [
         /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)*\.[a-zA-Z]{2,}$/,
         'Please enter a valid email address',
@@ -24,7 +31,12 @@ const userSchema = new mongoose.Schema(
     password: {
       type: String,
       required: [true, 'Password is required'],
-      minlength: [6, 'Password must be at least 6 characters'],
+      minlength: [PASSWORD_MIN_LENGTH, `Password must be at least ${PASSWORD_MIN_LENGTH} characters`],
+      // Validation runs before the pre-save hash, so this checks the plaintext.
+      validate: {
+        validator: (value) => Buffer.byteLength(value, 'utf8') <= PASSWORD_MAX_BYTES,
+        message: `Password cannot exceed ${PASSWORD_MAX_BYTES} bytes`,
+      },
     },
   },
   {
@@ -33,17 +45,16 @@ const userSchema = new mongoose.Schema(
 );
 
 // Hash password before saving if modified
-userSchema.pre('save', async function (next) {
+userSchema.pre('save', async function () {
   if (!this.isModified('password')) {
-    return next();
+    return;
   }
-  const salt = await bcrypt.genSalt(10);
-  this.password = await bcrypt.hash(this.password, salt);
-  next();
+  this.password = await bcrypt.hash(this.password, BCRYPT_COST);
 });
 
 // Compare entered password with hashed password
 userSchema.methods.comparePassword = async function (enteredPassword) {
+  if (typeof enteredPassword !== 'string') return false;
   return bcrypt.compare(enteredPassword, this.password);
 };
 

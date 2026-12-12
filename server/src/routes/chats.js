@@ -1,15 +1,41 @@
 import express from 'express';
-import mongoose from 'mongoose';
+import { z } from 'zod';
 import Chat from '../models/Chat.js';
 import Message from '../models/Message.js';
 import UploadedFile from '../models/UploadedFile.js';
 import FileChunk from '../models/FileChunk.js';
 import { authenticateToken } from '../middleware/auth.js';
+import { sendServerError, validateObjectIdParam } from '../utils/http.js';
+import {
+  CHAT_TITLE_MAX_LENGTH,
+  CHAT_RAW_PROMPT_MAX_LENGTH,
+  CHAT_PROJECT_ID_MAX_LENGTH,
+} from '../models/Chat.js';
 
 const router = express.Router();
 
 // Protect all chat routes with JWT auth
 router.use(authenticateToken);
+
+// Reject malformed ids with 400 before they reach Mongo
+router.param('id', validateObjectIdParam('chat'));
+
+const createChatSchema = z.object({
+  title: z.string().trim().max(CHAT_TITLE_MAX_LENGTH).optional(),
+});
+
+const updateChatSchema = z.object({
+  title: z.string().trim().max(CHAT_TITLE_MAX_LENGTH).optional(),
+  projectId: z.string().trim().max(CHAT_PROJECT_ID_MAX_LENGTH).nullable().optional(),
+  isArchived: z.boolean().optional(),
+  rawPrompt: z.string().trim().max(CHAT_RAW_PROMPT_MAX_LENGTH).optional(),
+});
+
+const firstIssue = (result) => {
+  const issue = result.error.issues[0];
+  const field = issue?.path?.join('.');
+  return field ? `Invalid ${field}: ${issue.message}` : 'Invalid request body';
+};
 
 /**
  * POST /api/chats
@@ -17,16 +43,18 @@ router.use(authenticateToken);
  */
 router.post('/', async (req, res) => {
   try {
-    const { title } = req.body;
+    const parsed = createChatSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({ error: firstIssue(parsed) });
+    }
     const chat = await Chat.create({
       userId: req.userId,
-      title: title?.trim() || 'New Chat',
+      title: parsed.data.title || 'New Chat',
     });
 
     return res.status(201).json({ chat });
   } catch (error) {
-    console.error('[Create Chat Error]:', error);
-    return res.status(500).json({ error: error.message || 'Failed to create chat' });
+    return sendServerError(res, 'Create Chat Error', error, 'Failed to create chat');
   }
 });
 
@@ -39,8 +67,7 @@ router.get('/', async (req, res) => {
     const chats = await Chat.find({ userId: req.userId }).sort({ updatedAt: -1 });
     return res.status(200).json({ chats });
   } catch (error) {
-    console.error('[List Chats Error]:', error);
-    return res.status(500).json({ error: error.message || 'Failed to list chats' });
+    return sendServerError(res, 'List Chats Error', error, 'Failed to list chats');
   }
 });
 
@@ -62,8 +89,7 @@ router.get('/:id', async (req, res) => {
       messages,
     });
   } catch (error) {
-    console.error('[Get Chat Error]:', error);
-    return res.status(500).json({ error: error.message || 'Failed to fetch chat thread' });
+    return sendServerError(res, 'Get Chat Error', error, 'Failed to fetch chat thread');
   }
 });
 
@@ -73,10 +99,6 @@ router.get('/:id', async (req, res) => {
  */
 router.delete('/:id', async (req, res) => {
   try {
-    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
-      return res.status(400).json({ error: 'Invalid chat ID format' });
-    }
-
     // Verify chat exists and belongs to the authenticated user before deletion
     const chat = await Chat.findOne({ _id: req.params.id, userId: req.userId });
     if (!chat) {
@@ -98,8 +120,7 @@ router.delete('/:id', async (req, res) => {
       chatId: chat._id,
     });
   } catch (error) {
-    console.error('[Delete Chat Error]:', error);
-    return res.status(500).json({ error: error.message || 'Failed to delete chat thread' });
+    return sendServerError(res, 'Delete Chat Error', error, 'Failed to delete chat thread');
   }
 });
 
@@ -109,17 +130,21 @@ router.delete('/:id', async (req, res) => {
  */
 router.patch('/:id', async (req, res) => {
   try {
-    const { title, projectId, isArchived, rawPrompt } = req.body;
+    const parsed = updateChatSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({ error: firstIssue(parsed) });
+    }
+    const { title, projectId, isArchived, rawPrompt } = parsed.data;
     const updates = {};
-    if (typeof title === 'string') updates.title = title.trim();
-    if (projectId !== undefined) updates.projectId = projectId;
-    if (typeof isArchived === 'boolean') updates.isArchived = isArchived;
-    if (typeof rawPrompt === 'string') updates.rawPrompt = rawPrompt.trim();
+    if (title !== undefined) updates.title = title || 'New Chat';
+    if (projectId !== undefined) updates.projectId = projectId || null;
+    if (isArchived !== undefined) updates.isArchived = isArchived;
+    if (rawPrompt !== undefined) updates.rawPrompt = rawPrompt;
 
     const chat = await Chat.findOneAndUpdate(
       { _id: req.params.id, userId: req.userId },
       { $set: updates },
-      { new: true }
+      { new: true, runValidators: true }
     );
 
     if (!chat) {
@@ -128,8 +153,7 @@ router.patch('/:id', async (req, res) => {
 
     return res.status(200).json({ chat });
   } catch (error) {
-    console.error('[Update Chat Error]:', error);
-    return res.status(500).json({ error: error.message || 'Failed to update chat' });
+    return sendServerError(res, 'Update Chat Error', error, 'Failed to update chat');
   }
 });
 
@@ -167,8 +191,7 @@ router.post('/:id/duplicate', async (req, res) => {
 
     return res.status(201).json({ chat: duplicatedChat });
   } catch (error) {
-    console.error('[Duplicate Chat Error]:', error);
-    return res.status(500).json({ error: error.message || 'Failed to duplicate chat thread' });
+    return sendServerError(res, 'Duplicate Chat Error', error, 'Failed to duplicate chat thread');
   }
 });
 

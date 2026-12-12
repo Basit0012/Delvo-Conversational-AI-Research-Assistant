@@ -1,6 +1,3 @@
-import dotenv from 'dotenv';
-dotenv.config();
-
 import { ChatMistralAI } from '@langchain/mistralai';
 import { createToolCallingAgent, AgentExecutor } from 'langchain/agents';
 import { ChatPromptTemplate, MessagesPlaceholder } from '@langchain/core/prompts';
@@ -11,7 +8,7 @@ import { createDocSearchTool } from './docSearchTool.js';
 import Message from '../models/Message.js';
 
 // Model selection: defaults to codestral-latest or mistral-medium if configured
-const MISTRAL_MODEL = process.env.MISTRAL_MODEL || 'codestral-latest';
+const DEFAULT_MISTRAL_MODEL = 'codestral-latest';
 
 const SYSTEM_PROMPT = `You are Delvo, an intelligent AI research assistant.
 You have access to two tools:
@@ -35,6 +32,15 @@ const PROMPT_TEMPLATE = ChatPromptTemplate.fromMessages([
 
 // Cached base Mistral LLM instance (stateless model client)
 let cachedLLM = null;
+
+/**
+ * Override the chat model (tests inject a fake so no network call is made).
+ * Pass null to restore the default lazily-created Mistral client.
+ */
+export const setChatModel = (model) => {
+  cachedLLM = model;
+};
+
 const getMistralModel = () => {
   if (!cachedLLM) {
     const apiKey = process.env.MISTRAL_API_KEY;
@@ -42,7 +48,7 @@ const getMistralModel = () => {
       throw new Error('MISTRAL_API_KEY is not configured for the AI agent');
     }
     cachedLLM = new ChatMistralAI({
-      model: MISTRAL_MODEL,
+      model: process.env.MISTRAL_MODEL || DEFAULT_MISTRAL_MODEL,
       apiKey,
       temperature: 0.3,
       streaming: false,
