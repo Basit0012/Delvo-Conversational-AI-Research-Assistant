@@ -336,13 +336,23 @@ describe('Mission A — File Upload, RAG & Cross-Chat Isolation', () => {
       });
     };
 
-    it('accepts a real PDF and DOCX and indexes them with the (fake) embeddings', async () => {
+    it('accepts a real PDF and DOCX (202) and indexes them in the background', async () => {
       const pdf = await upload([['file', VALID_MINIMAL_PDF, 'report.pdf']]);
-      assert.strictEqual(pdf.status, 201, await pdf.clone().text());
+      assert.strictEqual(pdf.status, 202, await pdf.clone().text());
+      const pdfBody = await pdf.json();
+      assert.strictEqual(pdfBody.file.status, 'processing');
+
       const docx = await upload([['file', await createMinimalDocx('Docx body text'), 'brief.docx']]);
-      assert.strictEqual(docx.status, 201);
+      assert.strictEqual(docx.status, 202);
       const body = await docx.json();
       assert.strictEqual(body.file.mimeType, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+
+      await srv.ingestion.onIdle();
+      const pdfRecord = await UploadedFile.findById(pdfBody.file._id).lean();
+      assert.strictEqual(pdfRecord.status, 'ready');
+      const pdfChunk = await FileChunk.findOne({ fileId: pdfBody.file._id }).lean();
+      assert.strictEqual(pdfChunk.metadata.pageNumber, 1, 'PDF chunks record their page (RAG-04)');
+      assert.strictEqual((await UploadedFile.findById(body.file._id).lean()).status, 'ready');
     });
 
     it('rejects files whose bytes do not match the extension', async () => {
@@ -374,7 +384,7 @@ describe('Mission A — File Upload, RAG & Cross-Chat Isolation', () => {
     it('decodes UTF-8 names and sanitizes them before storing', async () => {
       // Send raw UTF-8 bytes in the multipart filename, as browsers do.
       const res = await upload([['file', 'Café notes body', 'résumé [v2] <draft>.txt']]);
-      assert.strictEqual(res.status, 201);
+      assert.strictEqual(res.status, 202);
       const { file } = await res.json();
       assert.strictEqual(file.fileName, 'résumé v2 draft.txt');
     });
@@ -432,10 +442,13 @@ describe('Mission A — File Upload, RAG & Cross-Chat Isolation', () => {
       });
       try {
         const res = await upload([['file', 'Some text to index', 'ok.txt']]);
-        assert.strictEqual(res.status, 422);
+        assert.strictEqual(res.status, 202);
         const body = await res.json();
-        assert.doesNotMatch(JSON.stringify(body), /SECRET/);
-        assert.strictEqual(body.file.status, 'failed');
+        await srv.ingestion.onIdle();
+        const record = await UploadedFile.findById(body.file._id).lean();
+        assert.strictEqual(record.status, 'failed');
+        assert.doesNotMatch(JSON.stringify(record), /SECRET/);
+        assert.strictEqual(record.errorMessage, 'Failed to process document.');
         assert.strictEqual(await FileChunk.countDocuments({ fileId: body.file._id }), 0);
       } finally {
         setEmbeddingsClient(fakeEmbeddingsClient);

@@ -75,11 +75,11 @@ async function runSocketAgentTest() {
     const timeout = setTimeout(() => reject(new Error('Timed out waiting for agent response')), 25000);
 
     socketClient.on('message:received', (msg) => {
-      console.log(`[PASS]: Server acknowledged incoming message (ID: ${msg._id})`);
+      console.log(`[PASS]: Server acknowledged incoming message (ID: ${msg.message?._id})`);
     });
 
-    socketClient.on('agent:thinking', (data) => {
-      console.log(`[PASS]: Received agent thinking status for chat ${data.chatId}`);
+    socketClient.on('agent:status', (data) => {
+      console.log(`[PASS]: Agent status for chat ${data.chatId}: ${data.phase}`);
     });
 
     socketClient.on('message:response', (payload) => {

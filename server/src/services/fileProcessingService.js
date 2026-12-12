@@ -1,9 +1,9 @@
 import path from 'path';
-import { RecursiveCharacterTextSplitter } from 'langchain/text_splitter';
-import mammoth from 'mammoth';
+import { RecursiveCharacterTextSplitter } from '@langchain/textsplitters';
 import UploadedFile from '../models/UploadedFile.js';
 import FileChunk from '../models/FileChunk.js';
 import { getEmbeddings } from './embeddingService.js';
+import { getLimits, getVectorSearchMode } from '../config/limits.js';
 
 /**
  * An error whose message is safe to show to the end user (it describes the user's file,
@@ -17,28 +17,38 @@ export class UserFacingError extends Error {
 }
 
 /**
- * Extract clean plain text from an uploaded file buffer.
- * Gracefully throws informative user-facing errors on corrupted files or empty/scanned PDFs.
- * 
+ * Extract text from an uploaded file buffer, per page for PDFs (so citations can name the
+ * page, RAG-04) and as a single page otherwise.
+ * Throws user-facing errors on corrupted files or empty/scanned PDFs.
+ *
  * @param {Buffer} buffer - File buffer from Multer
  * @param {string} fileName - Original filename
  * @param {string} [mimeType] - Mime type from request
- * @returns {Promise<string>}
+ * @returns {Promise<Array<{ text: string, page: number|null }>>}
  */
-export const extractTextFromFile = async (buffer, fileName, mimeType = '') => {
+export const extractPages = async (buffer, fileName, mimeType = '') => {
   if (!buffer || buffer.length === 0) {
     throw new UserFacingError('Uploaded file is empty (0 bytes).');
   }
 
   const ext = path.extname(fileName || '').toLowerCase();
   let extractedText = '';
+  /** @type {Array<{ text: string, page: number|null }>|null} */
+  let pages = null;
 
   if (ext === '.pdf' || mimeType === 'application/pdf') {
     try {
       const { PDFParse } = await import('pdf-parse');
       const parser = new PDFParse({ data: buffer });
-      const result = await parser.getText();
-      extractedText = result?.text || '';
+      try {
+        const result = await parser.getText();
+        extractedText = result?.text || '';
+        if (Array.isArray(result?.pages) && result.pages.length > 0) {
+          pages = result.pages.map((p) => ({ text: String(p.text || ''), page: p.num ?? null }));
+        }
+      } finally {
+        await parser.destroy?.().catch(() => {});
+      }
     } catch (pdfErr) {
       console.error(`[PDF Extraction Error] ${fileName}:`, pdfErr);
       throw new UserFacingError(`Failed to parse PDF "${fileName}". The file may be password-protected or corrupted.`);
@@ -85,7 +95,19 @@ export const extractTextFromFile = async (buffer, fileName, mimeType = '') => {
     throw new UserFacingError(`Unsupported file format "${ext}". Supported types are .pdf, .docx, .txt, .md.`);
   }
 
-  return extractedText.trim();
+  if (pages && pages.some((p) => p.text.trim())) {
+    return pages.filter((p) => p.text.trim()).map((p) => ({ text: p.text.trim(), page: p.page }));
+  }
+  return [{ text: extractedText.trim(), page: null }];
+};
+
+/**
+ * Extract the whole document as one string.
+ * @returns {Promise<string>}
+ */
+export const extractTextFromFile = async (buffer, fileName, mimeType = '') => {
+  const pages = await extractPages(buffer, fileName, mimeType);
+  return pages.map((p) => p.text).join('\n\n').trim();
 };
 
 /**
@@ -107,69 +129,113 @@ export const chunkDocumentText = async (text, options = {}) => {
   return docs.map((doc) => doc.pageContent.trim()).filter(Boolean);
 };
 
+const EMBED_BATCH_SIZE = 16;
+
+const throwIfAborted = (signal) => {
+  if (signal?.aborted) {
+    const err = new Error('Ingestion cancelled');
+    err.name = 'AbortError';
+    throw err;
+  }
+};
+
 /**
- * High-level pipeline:
- * 1. Extract text
- * 2. Chunk text
- * 3. Generate embeddings
- * 4. Store FileChunk docs
- * 5. Update UploadedFile status
- * 
- * @param {Object} params
- * @param {UploadedFile} params.fileRecord
- * @param {Buffer} params.buffer
+ * Chunk each page separately so every chunk knows its page.
+ * @returns {Promise<Array<{ text: string, page: number|null }>>}
+ */
+export const chunkPages = async (pages) => {
+  const out = [];
+  for (const { text, page } of pages) {
+    for (const chunk of await chunkDocumentText(text)) out.push({ text: chunk, page });
+  }
+  return out;
+};
+
+const enforceChunkLimits = async (fileRecord, newChunks) => {
+  const limits = getLimits();
+  if (limits.maxChunksPerUser) {
+    const [row] = await UploadedFile.aggregate([
+      { $match: { userId: fileRecord.userId, status: 'ready' } },
+      { $group: { _id: null, total: { $sum: '$chunkCount' } } },
+    ]);
+    if ((row?.total || 0) + newChunks > limits.maxChunksPerUser) {
+      throw new UserFacingError(
+        'Document storage limit reached. Delete some uploaded files before adding more.'
+      );
+    }
+  }
+  if (getVectorSearchMode() === 'memory' && limits.maxChunksPerChat) {
+    const inChat = await FileChunk.countDocuments({ chatId: fileRecord.chatId });
+    if (inChat + newChunks > limits.maxChunksPerChat) {
+      throw new UserFacingError(
+        'This chat already holds as much document text as it can search. Start a new chat or remove a file.'
+      );
+    }
+  }
+};
+
+/**
+ * Pipeline: extract → chunk (per page) → check limits → embed in batches → store chunks →
+ * mark the file ready. Stops between steps when `signal` aborts (file or chat deleted) and
+ * removes anything it already stored for the file.
+ *
+ * @param {{ fileRecord: import('mongoose').Document, buffer: Buffer, signal?: AbortSignal }} params
  * @returns {Promise<{ chunkCount: number, status: string }>}
  */
-export const processAndIndexFile = async ({ fileRecord, buffer }) => {
+export const processAndIndexFile = async ({ fileRecord, buffer, signal }) => {
   try {
-    // 1. Extract text
-    const text = await extractTextFromFile(buffer, fileRecord.fileName, fileRecord.mimeType);
+    const pages = await extractPages(buffer, fileRecord.fileName, fileRecord.mimeType);
+    throwIfAborted(signal);
 
-    // 2. Chunk text
-    const chunks = await chunkDocumentText(text);
+    const chunks = await chunkPages(pages);
     if (chunks.length === 0) {
       throw new UserFacingError('Document produced no text chunks after splitting.');
     }
+    await enforceChunkLimits(fileRecord, chunks.length);
 
-    // 3. Generate embeddings in batches of 16 to respect rate limits
-    const BATCH_SIZE = 16;
     const allEmbeddings = [];
-    for (let i = 0; i < chunks.length; i += BATCH_SIZE) {
-      const batch = chunks.slice(i, i + BATCH_SIZE);
-      const batchVectors = await getEmbeddings(batch);
-      allEmbeddings.push(...batchVectors);
+    for (let i = 0; i < chunks.length; i += EMBED_BATCH_SIZE) {
+      throwIfAborted(signal);
+      const batch = chunks.slice(i, i + EMBED_BATCH_SIZE).map((c) => c.text);
+      allEmbeddings.push(...(await getEmbeddings(batch)));
+    }
+    throwIfAborted(signal);
+
+    // The file (or its chat) may have been deleted while embedding: don't leave orphans.
+    if (!(await UploadedFile.exists({ _id: fileRecord._id }))) {
+      throwIfAborted({ aborted: true });
     }
 
-    // 4. Prepare FileChunk documents for bulk insert
-    const chunkDocs = chunks.map((chunkText, index) => ({
-      fileId: fileRecord._id,
-      chatId: fileRecord.chatId,
-      text: chunkText,
-      embedding: allEmbeddings[index],
-      chunkIndex: index,
-      metadata: {
-        fileName: fileRecord.fileName,
-      },
-    }));
-
-    await FileChunk.insertMany(chunkDocs);
-
-    // 5. Update file status to ready
-    fileRecord.status = 'ready';
-    fileRecord.chunkCount = chunkDocs.length;
-    fileRecord.errorMessage = null;
-    await fileRecord.save();
-
-    console.log(
-      `[RAG File Processor]: Successfully indexed "${fileRecord.fileName}" into ${chunkDocs.length} chunks for chat ${fileRecord.chatId}`
+    await FileChunk.insertMany(
+      chunks.map((chunk, index) => ({
+        fileId: fileRecord._id,
+        chatId: fileRecord.chatId,
+        text: chunk.text,
+        embedding: allEmbeddings[index],
+        chunkIndex: index,
+        metadata: { fileName: fileRecord.fileName, pageNumber: chunk.page },
+      }))
     );
 
-    return {
-      chunkCount: chunkDocs.length,
-      status: 'ready',
-    };
+    const updated = await UploadedFile.findOneAndUpdate(
+      { _id: fileRecord._id },
+      { $set: { status: 'ready', chunkCount: chunks.length, errorMessage: null } },
+      { new: true }
+    );
+    if (!updated || signal?.aborted) {
+      throwIfAborted({ aborted: true });
+    }
+    fileRecord.status = 'ready';
+    fileRecord.chunkCount = chunks.length;
+    fileRecord.errorMessage = null;
+
+    console.log(
+      `[RAG File Processor]: Indexed "${fileRecord.fileName}" into ${chunks.length} chunks for chat ${fileRecord.chatId}`
+    );
+    return { chunkCount: chunks.length, status: 'ready' };
   } catch (error) {
-    console.error(`[RAG File Processor Error] ${fileRecord.fileName}:`, error);
+    const cancelled = error?.name === 'AbortError';
+    if (!cancelled) console.error(`[RAG File Processor Error] ${fileRecord.fileName}:`, error);
 
     // Best-effort cleanup and status update. Failures here are logged but must never
     // replace the original error, which is what the caller needs to report.
@@ -178,14 +244,16 @@ export const processAndIndexFile = async ({ fileRecord, buffer }) => {
     } catch (cleanupErr) {
       console.error(`[RAG File Processor Cleanup Error] ${fileRecord._id}:`, cleanupErr);
     }
-    try {
-      fileRecord.status = 'failed';
-      fileRecord.chunkCount = 0;
-      fileRecord.errorMessage =
-        error instanceof UserFacingError ? error.message : 'Failed to process document.';
-      await fileRecord.save();
-    } catch (saveErr) {
-      console.error(`[RAG File Processor Status Error] ${fileRecord._id}:`, saveErr);
+    if (!cancelled) {
+      try {
+        fileRecord.status = 'failed';
+        fileRecord.chunkCount = 0;
+        fileRecord.errorMessage =
+          error instanceof UserFacingError ? error.message : 'Failed to process document.';
+        await fileRecord.save();
+      } catch (saveErr) {
+        console.error(`[RAG File Processor Status Error] ${fileRecord._id}:`, saveErr);
+      }
     }
     throw error;
   }
@@ -193,6 +261,8 @@ export const processAndIndexFile = async ({ fileRecord, buffer }) => {
 
 export default {
   UserFacingError,
+  extractPages,
+  chunkPages,
   extractTextFromFile,
   chunkDocumentText,
   processAndIndexFile,

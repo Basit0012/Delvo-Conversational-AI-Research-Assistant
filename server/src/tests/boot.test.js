@@ -107,7 +107,7 @@ describe('Server boot', () => {
       onResults: (s) => (sources = s),
     });
     const result = await searchTool.invoke({ query: 'q' });
-    assert.match(result, /\[Source 1\]/);
-    assert.deepStrictEqual(sources, [{ title: 'T', url: 'https://example.com', snippet: 'S' }]);
+    assert.match(result, /^\[1\] T\nURL: https:\/\/example.com/);
+    assert.deepStrictEqual(sources, [{ kind: 'web', title: 'T', url: 'https://example.com', snippet: 'S' }]);
   });
 });

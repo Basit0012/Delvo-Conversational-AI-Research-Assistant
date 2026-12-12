@@ -1,204 +1,219 @@
 import { ChatMistralAI } from '@langchain/mistralai';
-import { createToolCallingAgent, AgentExecutor } from 'langchain/agents';
-import { ChatPromptTemplate, MessagesPlaceholder } from '@langchain/core/prompts';
-import { HumanMessage, AIMessage, SystemMessage } from '@langchain/core/messages';
+import { createAgent, createMiddleware, toolCallLimitMiddleware } from 'langchain';
+import { HumanMessage } from '@langchain/core/messages';
 
+import { AGENT_LIMITS } from '../config/limits.js';
 import { createTavilyTool } from './tavilyTool.js';
 import { createDocSearchTool } from './docSearchTool.js';
-import Message from '../models/Message.js';
+import { SourceRegistry, finalizeCitations } from './sources.js';
+import { buildSystemPrompt } from './prompt.js';
 
-// Model selection: defaults to codestral-latest or mistral-medium if configured
-const DEFAULT_MISTRAL_MODEL = 'codestral-latest';
+export const DEFAULT_MISTRAL_MODEL = 'mistral-medium-latest';
 
-const SYSTEM_PROMPT = `You are Delvo, an intelligent AI research assistant.
-You have access to two tools:
-1. "search_uploaded_docs": Searches through documents (PDFs, DOCX, TXT, MD) uploaded by the user to this conversation.
-2. "tavily_search": Searches the live web for current real-time news, facts, and external online data.
+/**
+ * ChatMistralAI with a per-call timeout (FR-AGENT-12): each model call gets its own
+ * 60 s deadline, combined with the turn's abort signal.
+ */
+class TimedChatMistralAI extends ChatMistralAI {
+  constructor(fields) {
+    super(fields);
+    this.callTimeoutMs = fields.callTimeoutMs;
+  }
 
-CRITICAL ROUTING & CITATION RULES:
-1. If the user asks about an uploaded document, file, attachment, report, or data from their uploaded files, call "search_uploaded_docs" first.
-2. Call "tavily_search" ONLY when the user's question explicitly or implicitly requires current, real-time, recent news/events, or external web facts that you do not already know.
-3. If the user asks general knowledge, coding, math, historical facts, logical reasoning, or something already discussed, answer directly without tools.
-4. You may call both tools if the user's inquiry connects an uploaded document with current live web information.
-5. INLINE CITATIONS: When citing facts from search results or uploaded documents, place inline citation markers like [1], [2] directly after the supported sentence or claim (corresponding to Source 1, Source 2, etc.). Do not fabricate citation numbers.`;
+  withDeadline(options) {
+    const deadline = AbortSignal.timeout(this.callTimeoutMs);
+    return { ...options, signal: options?.signal ? AbortSignal.any([options.signal, deadline]) : deadline };
+  }
 
-// Reusable static prompt template across agent invocations
-const PROMPT_TEMPLATE = ChatPromptTemplate.fromMessages([
-  ['system', SYSTEM_PROMPT],
-  new MessagesPlaceholder('chat_history'),
-  ['human', '{input}'],
-  new MessagesPlaceholder('agent_scratchpad'),
-]);
+  async _generate(messages, options, runManager) {
+    return super._generate(messages, this.withDeadline(options), runManager);
+  }
 
-// Cached base Mistral LLM instance (stateless model client)
-let cachedLLM = null;
+  async *_streamResponseChunks(messages, options, runManager) {
+    yield* super._streamResponseChunks(messages, this.withDeadline(options), runManager);
+  }
+}
+
+let chatModelOverride = null;
+let cachedModel = null;
 
 /**
  * Override the chat model (tests inject a fake so no network call is made).
  * Pass null to restore the default lazily-created Mistral client.
  */
 export const setChatModel = (model) => {
-  cachedLLM = model;
+  chatModelOverride = model;
 };
 
-const getMistralModel = () => {
-  if (!cachedLLM) {
+export const getChatModel = () => {
+  if (chatModelOverride) return chatModelOverride;
+  if (!cachedModel) {
     const apiKey = process.env.MISTRAL_API_KEY;
     if (!apiKey) {
       throw new Error('MISTRAL_API_KEY is not configured for the AI agent');
     }
-    cachedLLM = new ChatMistralAI({
+    cachedModel = new TimedChatMistralAI({
       model: process.env.MISTRAL_MODEL || DEFAULT_MISTRAL_MODEL,
       apiKey,
       temperature: 0.3,
-      streaming: false,
+      streaming: true,
+      maxRetries: AGENT_LIMITS.modelMaxRetries,
+      callTimeoutMs: AGENT_LIMITS.modelTimeoutMs,
     });
   }
-  return cachedLLM;
+  return cachedModel;
 };
 
 /**
- * Format MongoDB message documents into LangChain chat history messages.
- * @param {Array} dbMessages - Array of Mongoose Message documents
- * @returns {Array} - Array of LangChain BaseMessage instances
+ * Cap model calls per turn (NFR-COST-02). Instead of ending with an internal
+ * "limit reached" message (AGT-07), the last allowed call is made with tool use disabled,
+ * so the model has to write its answer from what it already has.
  */
-export const formatChatHistory = (dbMessages = []) => {
-  return dbMessages
-    .map((msg) => {
-      if (msg.role === 'user') {
-        return new HumanMessage(msg.content);
-      } else if (msg.role === 'assistant') {
-        return new AIMessage(msg.content);
-      } else if (msg.role === 'system') {
-        return new SystemMessage(msg.content);
+const finalAnswerOnLastStep = (maxModelCalls) => {
+  let calls = 0;
+  return createMiddleware({
+    name: 'DelvoFinalAnswerOnLastStep',
+    wrapModelCall: async (request, handler) => {
+      calls += 1;
+      if (calls >= maxModelCalls) {
+        return handler({ ...request, toolChoice: 'none' });
       }
-      return null;
-    })
-    .filter(Boolean);
-};
-
-/**
- * Fetch the last N chronological messages for a given chat ID from MongoDB.
- * @param {string|mongoose.Types.ObjectId} chatId
- * @param {number} limit
- * @returns {Promise<Array>}
- */
-export const fetchChatHistoryFromDB = async (chatId, limit = 10) => {
-  if (!chatId) return [];
-  // Find recent messages in chronological order (oldest -> newest among the last N)
-  const recentMessages = await Message.find({ chatId })
-    .sort({ createdAt: -1 })
-    .limit(limit)
-    .lean();
-
-  return recentMessages.reverse();
-};
-
-/**
- * Run the Delvo AI Agent for an incoming user input.
- * 
- * @param {Object} params
- * @param {string} params.input - User prompt/question
- * @param {Array} [params.chatHistory] - Optional pre-formatted LangChain messages
- * @param {string} [params.chatId] - Optional chatId to fetch history from DB
- * @returns {Promise<{ reply: string, usedSearch: boolean, sources: Array<{title: string, url: string, snippet: string}> }>}
- */
-export const runAgent = async ({ input, chatHistory = [], chatId = null }) => {
-  let structuredSources = [];
-
-  // 1. Web search tool (Tavily)
-  const searchTool = createTavilyTool({
-    onResults: (sources) => {
-      structuredSources.push(...sources);
+      return handler(request);
     },
   });
+};
 
-  const tools = [searchTool];
+export class AgentStepLimitError extends Error {}
 
-  // 2. Chat-scoped document search tool (RAG)
-  if (chatId) {
-    const docSearchTool = createDocSearchTool({
-      chatId,
-      onResults: (chunks) => {
-        const docSources = chunks.map((c) => ({
-          title: `${c.fileName} (Chunk ${c.chunkIndex + 1})`,
-          url: `#doc-${encodeURIComponent(c.fileName)}`,
-          snippet: c.text,
-        }));
-        structuredSources.push(...docSources);
-      },
-    });
-    tools.push(docSearchTool);
+const messageText = (msg) => {
+  if (!msg) return '';
+  if (typeof msg.content === 'string') return msg.content;
+  if (Array.isArray(msg.content)) {
+    return msg.content
+      .map((part) => (typeof part === 'string' ? part : part?.type === 'text' ? part.text : ''))
+      .join('');
+  }
+  return '';
+};
+
+const messageType = (msg) => (typeof msg?._getType === 'function' ? msg._getType() : msg?.type);
+
+/**
+ * Run one agent turn, streaming text as it is generated.
+ *
+ * @param {{
+ *   input: string,
+ *   history?: import('@langchain/core/messages').BaseMessage[],
+ *   chatId?: string|null,
+ *   hasDocs?: boolean,
+ *   signal?: AbortSignal,
+ *   onToken?: (delta: string) => void,
+ *   onStatus?: (phase: 'thinking'|'searching_web'|'searching_docs'|'writing', detail?: string) => void,
+ *   now?: Date,
+ * }} params
+ * @returns {Promise<{ content: string, sources: object[], usedWebSearch: boolean, usedDocs: boolean, stopped: boolean }>}
+ */
+export const runAgentTurn = async ({
+  input,
+  history = [],
+  chatId = null,
+  hasDocs = Boolean(chatId),
+  signal,
+  onToken = () => {},
+  onStatus = () => {},
+  now = new Date(),
+}) => {
+  const registry = new SourceRegistry();
+  let phase = null;
+  const setPhase = (next, detail) => {
+    if (next === phase && !detail) return;
+    phase = next;
+    onStatus(next, detail);
+  };
+
+  const tools = [createTavilyTool({ registry, onStatus: setPhase })];
+  if (chatId && hasDocs) {
+    tools.push(createDocSearchTool({ chatId, registry, onStatus: setPhase }));
   }
 
-  // Base Mistral LLM and static prompt template
-  const llm = getMistralModel();
-  const prompt = PROMPT_TEMPLATE;
-
-  // Create tool-calling agent and executor strictly bound to this request's isolated tools
-  const agent = createToolCallingAgent({
-    llm,
+  const agent = createAgent({
+    model: getChatModel(),
     tools,
-    prompt,
+    systemPrompt: buildSystemPrompt({ now, hasDocs: Boolean(chatId && hasDocs) }),
+    middleware: [
+      finalAnswerOnLastStep(AGENT_LIMITS.maxModelCalls),
+      toolCallLimitMiddleware({
+        toolName: 'tavily_search',
+        runLimit: AGENT_LIMITS.maxWebSearches,
+        exitBehavior: 'continue',
+      }),
+    ],
   });
 
-  const executor = new AgentExecutor({
-    agent,
-    tools,
-    returnIntermediateSteps: true,
-    maxIterations: 4,
-  });
+  setPhase('thinking');
 
-  // Resolve chat history if chatId is provided and chatHistory is empty
-  let history = chatHistory;
-  if (history.length === 0 && chatId) {
-    let dbMessages = await fetchChatHistoryFromDB(chatId, 11);
-    // When called via Socket.IO, the user message was already persisted to DB.
-    // Exclude it from history so the prompt does not contain duplicate consecutive HumanMessages.
-    if (
-      dbMessages.length > 0 &&
-      dbMessages[dbMessages.length - 1].role === 'user' &&
-      dbMessages[dbMessages.length - 1].content.trim() === input.trim()
-    ) {
-      dbMessages = dbMessages.slice(0, -1);
+  // Text of the model step currently streaming; reset when a tool runs, so a short
+  // "let me search" preamble is not kept as the answer.
+  let stepText = '';
+  let finalState = null;
+  let stopped = false;
+
+  try {
+    const stream = await agent.stream(
+      { messages: [...history, new HumanMessage(input)] },
+      {
+        streamMode: ['messages', 'values'],
+        signal,
+        recursionLimit: AGENT_LIMITS.maxModelCalls * 2 + 6,
+      }
+    );
+
+    for await (const [mode, chunk] of stream) {
+      if (mode === 'values') {
+        finalState = chunk;
+        continue;
+      }
+      const [msg] = chunk;
+      const type = messageType(msg);
+      if (type === 'tool') {
+        stepText = '';
+        continue;
+      }
+      if (type !== 'ai' && type !== 'AIMessageChunk') continue;
+      const delta = messageText(msg);
+      if (!delta) continue;
+      if (phase !== 'writing') setPhase('writing');
+      stepText += delta;
+      onToken(delta);
     }
-    history = formatChatHistory(dbMessages.slice(-10));
+  } catch (error) {
+    if (signal?.aborted) {
+      stopped = true;
+    } else {
+      throw error;
+    }
   }
 
-  console.log(`\n[Agent]: Processing question: "${input}"`);
-  console.log(`[Agent]: Loaded ${history.length} previous messages for context`);
-
-  // Invoke agent
-  const result = await executor.invoke({
-    input,
-    chat_history: history,
-  });
-
-  const intermediateSteps = result.intermediateSteps || [];
-  const searchSteps = intermediateSteps.filter(
-    (step) => step.action?.tool === 'tavily_search'
-  );
-  const docSteps = intermediateSteps.filter(
-    (step) => step.action?.tool === 'search_uploaded_docs'
-  );
-  const usedSearch = searchSteps.length > 0 || docSteps.length > 0;
-
-  // Visual visibility logging required by specification
-  if (searchSteps.length > 0) {
-    console.log(`[Agent Routing]: TOOL CALLED (tavily_search)`);
-  }
-  if (docSteps.length > 0) {
-    console.log(`[Agent Routing]: TOOL CALLED (search_uploaded_docs) for chat ${chatId}`);
-  }
-  if (!usedSearch) {
-    console.log('[Agent Routing]: DIRECT ANSWER (No search tool needed)');
+  let content;
+  if (stopped) {
+    content = stepText;
+  } else {
+    const messages = finalState?.messages || [];
+    const last = [...messages].reverse().find((m) => messageType(m) === 'ai');
+    content = messageText(last) || stepText;
+    if (!content.trim()) {
+      throw new AgentStepLimitError('The agent did not produce an answer');
+    }
   }
 
+  const finalized = finalizeCitations(content, registry);
   return {
-    reply: result.output,
-    usedSearch,
-    sources: usedSearch ? structuredSources : [],
+    content: finalized.text,
+    sources: finalized.sources,
+    usedWebSearch: registry.usedWebSearch,
+    usedDocs: registry.usedDocs,
+    stopped,
   };
 };
 
-export default runAgent;
+export default runAgentTurn;
