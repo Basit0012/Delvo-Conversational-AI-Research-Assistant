@@ -1,10 +1,10 @@
 import dotenv from 'dotenv';
 dotenv.config();
 
-import { connectDB } from '../config/db.js';
-import User from '../models/User.js';
-import Chat from '../models/Chat.js';
-import Message from '../models/Message.js';
+import { connectDB } from '../src/config/db.js';
+import User from '../src/models/User.js';
+import Chat from '../src/models/Chat.js';
+import Message from '../src/models/Message.js';
 import mongoose from 'mongoose';
 
 async function runModelTests() {

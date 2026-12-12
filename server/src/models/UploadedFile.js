@@ -6,7 +6,6 @@ const uploadedFileSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Chat',
       required: [true, 'Chat ID is required'],
-      index: true,
     },
     userId: {
       type: mongoose.Schema.Types.ObjectId,
@@ -30,7 +29,6 @@ const uploadedFileSchema = new mongoose.Schema(
       type: String,
       enum: ['processing', 'ready', 'failed'],
       default: 'processing',
-      index: true,
     },
     errorMessage: {
       type: String,

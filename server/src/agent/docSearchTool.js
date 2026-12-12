@@ -1,6 +1,7 @@
 import { tool } from '@langchain/core/tools';
 import { z } from 'zod';
 import { searchFileChunks } from '../services/embeddingService.js';
+import { sanitizeFileName } from '../utils/fileName.js';
 
 /**
  * Factory to create a LangChain tool for searching documents uploaded to a specific chat.
@@ -37,17 +38,19 @@ export const createDocSearchTool = (options = {}) => {
           return 'No relevant passages found in the uploaded documents for this chat.';
         }
 
+        // File names are user-controlled: sanitize again here (older records predate upload-time
+        // sanitization) so a crafted name cannot break out of the quoted context in the prompt.
         const formatted = results
           .map(
             (r, index) =>
-              `[Document Excerpt ${index + 1} - From "${r.fileName}" (Relevance: ${(r.score * 100).toFixed(1)}%)]:\n${r.text}\n`
+              `[Document Excerpt ${index + 1} - From "${sanitizeFileName(r.fileName)}" (Relevance: ${(r.score * 100).toFixed(1)}%)]:\n${r.text}\n`
           )
           .join('\n---\n');
 
         return formatted;
       } catch (error) {
         console.error(`[DocSearch Tool Error]: ${error.message}`);
-        return `Failed to search uploaded documents: ${error.message}`;
+        return 'Failed to search uploaded documents due to a server error. Answer without document excerpts and tell the user the document search failed.';
       }
     },
     {

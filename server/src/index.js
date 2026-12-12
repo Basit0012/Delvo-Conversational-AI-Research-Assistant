@@ -1,77 +1,69 @@
-import dotenv from 'dotenv';
-dotenv.config();
+// Load .env exactly once, before any other module reads process.env.
+import 'dotenv/config';
 
-import express from 'express';
-import http from 'http';
-import cors from 'cors';
-import { Server } from 'socket.io';
-
+import mongoose from 'mongoose';
 import { connectDB } from './config/db.js';
 import { getJwtSecret } from './config/jwt.js';
-import authRoutes from './routes/auth.js';
-import chatRoutes from './routes/chats.js';
-import fileRoutes from './routes/files.js';
-import setupSocketIO from './socket/index.js';
+import { createServer } from './app.js';
 
-const app = express();
-const server = http.createServer(app);
+const SHUTDOWN_TIMEOUT_MS = 10_000;
 
-// Client origin configuration
-const CLIENT_URL = process.env.CLIENT_URL || 'http://localhost:5173';
+const { app, server, io, throttle } = createServer();
 
-// Middleware
-app.use(
-  cors({
-    origin: CLIENT_URL,
-    credentials: true,
-  })
-);
-app.use(express.json());
+let shuttingDown = false;
 
-// Socket.IO Setup
-const io = new Server(server, {
-  cors: {
-    origin: CLIENT_URL,
-    methods: ['GET', 'POST'],
-    credentials: true,
-  },
+const shutdown = async (reason, exitCode = 0) => {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`[Server]: Shutting down (${reason})...`);
+
+  const forceExit = setTimeout(() => {
+    console.error('[Server]: Graceful shutdown timed out; forcing exit.');
+    process.exit(exitCode || 1);
+  }, SHUTDOWN_TIMEOUT_MS);
+  forceExit.unref();
+
+  try {
+    throttle.stop();
+    // io.close() disconnects sockets and closes the underlying HTTP server.
+    await new Promise((resolve) => io.close(() => resolve()));
+    await mongoose.disconnect();
+    console.log('[Server]: Shutdown complete.');
+  } catch (error) {
+    console.error('[Server]: Error during shutdown:', error);
+    exitCode = exitCode || 1;
+  } finally {
+    process.exit(exitCode);
+  }
+};
+
+process.on('unhandledRejection', (reason) => {
+  console.error('[Process]: Unhandled promise rejection:', reason);
 });
 
-setupSocketIO(io);
-
-// Health check endpoint
-app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', timestamp: new Date().toISOString() });
+process.on('uncaughtException', (error) => {
+  console.error('[Process]: Uncaught exception:', error);
+  // Process state is unknown after an uncaught exception: close cleanly and exit non-zero.
+  shutdown('uncaughtException', 1);
 });
 
-// API Routes
-app.use('/api/auth', authRoutes);
-app.use('/api/chats', chatRoutes);
-app.use('/api/chats', fileRoutes);
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
 
-// 404 Handler for unmatched routes
-app.use((req, res) => {
-  res.status(404).json({ error: `Route not found: ${req.method} ${req.originalUrl}` });
-});
-
-// Global Error Handler
-app.use((err, req, res, next) => {
-  console.error('[Server Error]:', err);
-  const status = err.status || 500;
-  res.status(status).json({
-    error: err.message || 'Internal Server Error',
-  });
-});
-
-// Server Initialization
-const PORT = process.env.PORT || 5000;
+const PORT = process.env.PORT ?? 5000;
 
 const startServer = async () => {
   try {
     getJwtSecret(); // Fail startup immediately if JWT_SECRET is missing or empty
+    if (!process.env.MISTRAL_API_KEY) {
+      console.warn('[Server]: MISTRAL_API_KEY is not set; the AI agent and document indexing will fail.');
+    }
+    if (!process.env.TAVILY_API_KEY) {
+      console.warn('[Server]: TAVILY_API_KEY is not set; live web search is disabled.');
+    }
     await connectDB();
     server.listen(PORT, () => {
-      console.log(`[Server]: Delvo server listening on port ${PORT}`);
+      console.log(`[Server]: Delvo server listening on port ${server.address().port}`);
     });
   } catch (error) {
     console.error('[Server]: Failed to start server:', error.message);
@@ -79,8 +71,6 @@ const startServer = async () => {
   }
 };
 
-if (process.env.NODE_ENV !== 'test') {
-  startServer();
-}
+startServer();
 
 export { app, server, io };

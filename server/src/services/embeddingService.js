@@ -1,10 +1,16 @@
-import dotenv from 'dotenv';
-dotenv.config();
-
 import { MistralAIEmbeddings } from '@langchain/mistralai';
 import FileChunk from '../models/FileChunk.js';
 
 let embeddingsClient = null;
+
+/**
+ * Override the embeddings client (tests inject a fake so no network call is made).
+ * Pass null to restore the default lazily-created Mistral client.
+ * @param {{ embedQuery: Function, embedDocuments: Function } | null} client
+ */
+export const setEmbeddingsClient = (client) => {
+  embeddingsClient = client;
+};
 
 export const getEmbeddingsClient = () => {
   if (!embeddingsClient) {
@@ -111,6 +117,7 @@ export const searchFileChunks = async ({ chatId, query, topK = 4, minScore = 0.4
 };
 
 export default {
+  setEmbeddingsClient,
   getEmbeddingsClient,
   getEmbedding,
   getEmbeddings,
