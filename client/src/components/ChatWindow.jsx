@@ -33,9 +33,10 @@ function MessageItem({ msg, onFollowUpClick }) {
   const sources = msg.sources || [];
 
   // Web-search results: sources that are external URLs (not doc chunks)
-  const webSources = sources.filter((s) => s.url && !s.url.startsWith('#doc-'));
+  const isDocSource = (s) => s.kind === 'doc' || s.url?.startsWith('#doc-');
+  const webSources = sources.filter((s) => s.url && !isDocSource(s));
   // Doc sources
-  const docSources = sources.filter((s) => s.url?.startsWith('#doc-'));
+  const docSources = sources.filter(isDocSource);
   const hasWebSources = webSources.length > 0;
   const hasDocSources = docSources.length > 0;
 
@@ -115,6 +116,7 @@ function MessageItem({ msg, onFollowUpClick }) {
             instant={msg.instant ?? true}
             onFollowUpClick={onFollowUpClick}
           />
+          {msg.stopped && <p className="msg-stopped-note">Stopped</p>}
         </div>
       </div>
     </div>
@@ -125,7 +127,29 @@ function MessageItem({ msg, onFollowUpClick }) {
  * ThinkingIndicator — shown while the AI agent is processing.
  * Uses skeleton pulse, not a distracting spinner.
  */
-function ThinkingIndicator({ isSearching }) {
+const PHASE_LABELS = {
+  thinking: 'Thinking…',
+  searching_web: 'Searching the web…',
+  searching_docs: 'Searching your documents…',
+  writing: 'Writing…',
+};
+
+function ThinkingIndicator({ phase, detail, text }) {
+  const isSearching = phase === 'searching_web' || phase === 'searching_docs';
+  if (text) {
+    return (
+      <div className="msg-row msg-row--assistant" aria-live="polite">
+        <div className="msg-assistant-avatar" aria-hidden="true"><Sparkles size={14} /></div>
+        <div className="msg-assistant-body">
+          <div className="msg-assistant-header">
+            <span className="msg-author-name">Delvo</span>
+            {phase !== 'writing' && <span className="msg-doc-badge">{PHASE_LABELS[phase] || ''}</span>}
+          </div>
+          <div className="msg-prose-body"><p style={{ whiteSpace: 'pre-wrap' }}>{text}</p></div>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="msg-row msg-row--assistant" aria-live="polite" aria-label="Delvo is thinking">
       <div className="msg-assistant-avatar thinking-avatar" aria-hidden="true">
@@ -135,6 +159,7 @@ function ThinkingIndicator({ isSearching }) {
         <div className="msg-assistant-header">
           <span className="msg-author-name">Delvo</span>
           {isSearching && <SearchStatus isSearching count={0} />}
+          <span className="msg-doc-badge">{PHASE_LABELS[phase] || 'Thinking…'}{detail ? ` "${detail}"` : ''}</span>
         </div>
         <div className="thinking-skeleton">
           <span className="thinking-dot" />
@@ -145,6 +170,7 @@ function ThinkingIndicator({ isSearching }) {
     </div>
   );
 }
+
 export const ChatWindow = ({ chatId, onChatUpdated }) => {
   const { socket, isConnected } = useSocket();
 
@@ -152,6 +178,8 @@ export const ChatWindow = ({ chatId, onChatUpdated }) => {
   const [isLoadingMessages, setIsLoadingMessages] = useState(false);
   const [inputText, setInputText] = useState('');
   const [isThinking, setIsThinking] = useState(false);
+  // Live turn: { phase, detail, text } while the agent streams
+  const [live, setLive] = useState({ phase: 'thinking', detail: '', text: '' });
   const [chatError, setChatError] = useState(null);
   const [attachedFiles, setAttachedFiles] = useState([]);
   const [isUploadingFile, setIsUploadingFile] = useState(false);
@@ -191,38 +219,68 @@ export const ChatWindow = ({ chatId, onChatUpdated }) => {
 
   useEffect(() => {
     if (!socket) return;
-    const handleMessageReceived = (userMsg) => {
-      if (userMsg.chatId === chatId) {
-        setMessages((prev) => prev.some((m) => m._id === userMsg._id) ? prev : [...prev, userMsg]);
+    const handleMessageReceived = ({ chatId: id, message }) => {
+      if (id === chatId && message) {
+        setMessages((prev) => prev.some((m) => m._id === message._id) ? prev : [...prev, message]);
+        setIsThinking(true);
+        setLive({ phase: 'thinking', detail: '', text: '' });
         scrollToBottom();
       }
     };
-    const handleAgentThinking = (data) => {
-      if (data.chatId === chatId) { setIsThinking(true); scrollToBottom(); }
+    const handleAgentStatus = (data) => {
+      if (data.chatId === chatId) {
+        setIsThinking(true);
+        // A new tool step discards the pre-tool preamble text
+        setLive((prev) => ({ phase: data.phase, detail: data.detail || '', text: data.phase === 'writing' ? prev.text : '' }));
+        scrollToBottom();
+      }
+    };
+    const handleAgentToken = (data) => {
+      if (data.chatId === chatId) {
+        setLive((prev) => ({ ...prev, phase: 'writing', text: prev.text + data.delta }));
+      }
     };
     const handleMessageResponse = (payload) => {
       if (payload.chatId === chatId) {
-        const liveMessage = { ...payload.message, instant: false };
-        setMessages((prev) => prev.some((m) => m._id === liveMessage._id) ? prev : [...prev, liveMessage]);
-        setIsThinking(false); scrollToBottom();
+        if (payload.message) {
+          const liveMessage = { ...payload.message, instant: true };
+          setMessages((prev) => prev.some((m) => m._id === liveMessage._id) ? prev : [...prev, liveMessage]);
+        }
+        setIsThinking(false);
+        setLive({ phase: 'thinking', detail: '', text: '' });
+        scrollToBottom();
         if (typeof onChatUpdated === 'function') onChatUpdated();
       }
     };
     const handleAgentError = (data) => {
-      if (data.chatId === chatId) { setIsThinking(false); setChatError(data.error || 'Agent error'); }
+      if (data.chatId === chatId) {
+        if (data.code !== 'TURN_IN_PROGRESS') setIsThinking(false);
+        setChatError(data.message || data.error || 'Agent error');
+      }
     };
-    const handleSocketError = (err) => { setIsThinking(false); setChatError(err.error || err.message || 'Socket error'); };
+    const handleChatUpdated = ({ chat }) => {
+      if (chat?._id === chatId && typeof onChatUpdated === 'function') onChatUpdated();
+    };
+    const handleFileStatus = (data) => {
+      if (data.chatId !== chatId) return;
+      setAttachedFiles((prev) => prev.map((f) => (f._id === data.fileId ? { ...f, status: data.status, chunkCount: data.chunkCount ?? f.chunkCount } : f)));
+      if (data.status === 'failed') setChatError(data.error || 'Failed to process document.');
+    };
     socket.on('message:received', handleMessageReceived);
-    socket.on('agent:thinking', handleAgentThinking);
+    socket.on('agent:status', handleAgentStatus);
+    socket.on('agent:token', handleAgentToken);
     socket.on('message:response', handleMessageResponse);
     socket.on('agent:error', handleAgentError);
-    socket.on('error', handleSocketError);
+    socket.on('chat:updated', handleChatUpdated);
+    socket.on('file:status', handleFileStatus);
     return () => {
       socket.off('message:received', handleMessageReceived);
-      socket.off('agent:thinking', handleAgentThinking);
+      socket.off('agent:status', handleAgentStatus);
+      socket.off('agent:token', handleAgentToken);
       socket.off('message:response', handleMessageResponse);
       socket.off('agent:error', handleAgentError);
-      socket.off('error', handleSocketError);
+      socket.off('chat:updated', handleChatUpdated);
+      socket.off('file:status', handleFileStatus);
     };
   }, [socket, chatId, scrollToBottom, onChatUpdated]);
 
@@ -233,7 +291,7 @@ export const ChatWindow = ({ chatId, onChatUpdated }) => {
     if (file.size > 15 * 1024 * 1024) { setChatError('File exceeds 15MB limit.'); return; }
     try {
       setIsUploadingFile(true);
-      setUploadProgressText(`Uploading and indexing "${file.name}"...`);
+      setUploadProgressText(`Uploading "${file.name}"...`);
       setChatError(null);
       const formData = new FormData();
       formData.append('file', file);
@@ -261,7 +319,8 @@ export const ChatWindow = ({ chatId, onChatUpdated }) => {
     if (!content || !chatId || isThinking) return;
     if (!isConnected || !socket) { setChatError('Real-time connection is not active.'); return; }
     setChatError(null); setIsThinking(true);
-    socket.emit('message:send', { chatId, content });
+    setLive({ phase: 'thinking', detail: '', text: '' });
+    socket.emit('message:send', { chatId, content, clientId: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}` });
     setInputText('');
     if (textareaRef.current) textareaRef.current.style.height = 'auto';
   };
@@ -308,7 +367,7 @@ export const ChatWindow = ({ chatId, onChatUpdated }) => {
             {messages.map((msg, index) => (
               <MessageItem key={msg._id || `local-${index}`} msg={msg} onFollowUpClick={handleFollowUpClick} />
             ))}
-            {isThinking && <ThinkingIndicator isSearching />}
+            {isThinking && <ThinkingIndicator phase={live.phase} detail={live.detail} text={live.text} />}
             <div ref={messagesEndRef} />
           </div>
         )}
@@ -336,6 +395,8 @@ export const ChatWindow = ({ chatId, onChatUpdated }) => {
                   <CheckCircle2 size={11} className="file-status-ready" title="Ready" aria-label="Indexed" />
                 ) : file.status === 'processing' ? (
                   <Loader2 size={11} className="file-status-processing animate-spin" title="Indexing..." aria-label="Processing" />
+                ) : file.status === 'failed' ? (
+                  <AlertCircle size={11} className="file-status-failed" title={file.errorMessage || 'Failed'} aria-label="Failed" />
                 ) : null}
                 <button type="button" onClick={() => handleDeleteFile(file._id)} className="attached-file-remove" aria-label={`Remove ${file.fileName}`}><X size={11} aria-hidden="true" /></button>
               </div>
@@ -362,7 +423,7 @@ export const ChatWindow = ({ chatId, onChatUpdated }) => {
               </button>
               <span className="input-hint" aria-hidden="true">Press <kbd>Enter</kbd> to send � <kbd>Shift+Enter</kbd> for newline</span>
             </div>
-            <ChatInputSubmit loading={isThinking} disabled={!inputText.trim() || !isConnected} onStop={() => setIsThinking(false)} />
+            <ChatInputSubmit loading={isThinking} disabled={!inputText.trim() || !isConnected} onStop={() => socket?.emit('message:cancel', { chatId })} />
           </div>
         </ChatInput>
       </div>

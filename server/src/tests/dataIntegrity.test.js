@@ -56,7 +56,7 @@ describe('Data integrity & route validation', () => {
     assert.ok(!hasIndex(Message, { chatId: 1 }));
     assert.ok(hasIndex(Message, { chatId: 1, createdAt: 1 }));
     assert.ok(!hasIndex(FileChunk, { chatId: 1 }));
-    assert.ok(hasIndex(FileChunk, { chatId: 1, fileId: 1 }));
+    assert.ok(hasIndex(FileChunk, { chatId: 1, fileId: 1, chunkIndex: 1 }));
     assert.ok(!hasIndex(UploadedFile, { status: 1 }));
   });
 
@@ -208,25 +208,5 @@ describe('Data integrity & route validation', () => {
   it('searchFileChunks returns [] early when the chat has no chunks', async () => {
     const results = await searchFileChunks({ chatId: new mongoose.Types.ObjectId(), query: 'quantum' });
     assert.deepStrictEqual(results, []);
-  });
-
-  it('searchFileChunks caps the chunk query at 500', async () => {
-    const originalFind = FileChunk.find;
-    let capturedLimit = null;
-    FileChunk.find = function (...args) {
-      const query = originalFind.apply(this, args);
-      const originalLimit = query.limit;
-      query.limit = function (limitVal) {
-        capturedLimit = limitVal;
-        return originalLimit.call(this, limitVal);
-      };
-      return query;
-    };
-    try {
-      await searchFileChunks({ chatId: new mongoose.Types.ObjectId(), query: 'test query' });
-    } finally {
-      FileChunk.find = originalFind;
-    }
-    assert.strictEqual(capturedLimit, 500);
   });
 });

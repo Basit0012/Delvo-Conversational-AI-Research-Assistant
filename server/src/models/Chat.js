@@ -3,6 +3,8 @@ import mongoose from 'mongoose';
 export const CHAT_TITLE_MAX_LENGTH = 100;
 export const CHAT_RAW_PROMPT_MAX_LENGTH = 10000;
 export const CHAT_PROJECT_ID_MAX_LENGTH = 100;
+// Titles that mean "not titled yet": the server replaces them on the first message.
+export const PLACEHOLDER_TITLES = ['New Chat', 'New Research Chat', ''];
 
 const chatSchema = new mongoose.Schema(
   {

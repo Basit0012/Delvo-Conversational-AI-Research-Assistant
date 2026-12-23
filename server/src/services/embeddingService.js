@@ -1,5 +1,10 @@
+import mongoose from 'mongoose';
 import { MistralAIEmbeddings } from '@langchain/mistralai';
 import FileChunk from '../models/FileChunk.js';
+import { getLimits, getVectorSearchMode, getAtlasVectorIndex, AGENT_LIMITS } from '../config/limits.js';
+import { withTimeout } from '../agent/abort.js';
+
+const EMBED_BATCH_TIMEOUT_MS = 60_000;
 
 let embeddingsClient = null;
 
@@ -21,6 +26,7 @@ export const getEmbeddingsClient = () => {
     embeddingsClient = new MistralAIEmbeddings({
       apiKey,
       model: 'mistral-embed',
+      maxRetries: 2,
     });
   }
   return embeddingsClient;
@@ -33,7 +39,7 @@ export const getEmbeddingsClient = () => {
  */
 export const getEmbedding = async (text) => {
   const client = getEmbeddingsClient();
-  return client.embedQuery(text);
+  return withTimeout(() => client.embedQuery(text), { timeoutMs: AGENT_LIMITS.toolTimeoutMs });
 };
 
 /**
@@ -44,7 +50,7 @@ export const getEmbedding = async (text) => {
 export const getEmbeddings = async (texts) => {
   if (!texts || texts.length === 0) return [];
   const client = getEmbeddingsClient();
-  return client.embedDocuments(texts);
+  return withTimeout(() => client.embedDocuments(texts), { timeoutMs: EMBED_BATCH_TIMEOUT_MS });
 };
 
 /**
@@ -67,53 +73,95 @@ export const cosineSimilarity = (a, b) => {
   return dotProduct / (Math.sqrt(normA) * Math.sqrt(normB));
 };
 
+const toObjectId = (id) => (id instanceof mongoose.Types.ObjectId ? id : new mongoose.Types.ObjectId(String(id)));
+
+const toResult = (chunk, score) => ({
+  chunkId: chunk._id.toString(),
+  fileId: chunk.fileId.toString(),
+  fileName: chunk.metadata?.fileName || 'document',
+  page: chunk.metadata?.pageNumber ?? null,
+  text: chunk.text,
+  chunkIndex: chunk.chunkIndex,
+  score,
+});
+
 /**
- * Perform vector similarity search strictly scoped to the specified chatId.
- * GUARANTEE: Never searches across chats or returns chunks belonging to other chats.
- * 
- * @param {Object} options
- * @param {string|mongoose.Types.ObjectId} options.chatId
- * @param {string} options.query
- * @param {number} [options.topK=4]
- * @param {number} [options.minScore=0.4]
- * @returns {Promise<Array<{ chunkId: string, fileId: string, fileName: string, text: string, score: number, chunkIndex: number }>>}
+ * Atlas Vector Search. Requires a vector index (ATLAS_VECTOR_INDEX, default
+ * "filechunk_embedding") on `embedding` (1024 dims, cosine) with `chatId` as a filter field.
+ */
+const atlasSearch = async ({ chatId, queryVec, topK, minScore }) => {
+  const docs = await FileChunk.aggregate([
+    {
+      $vectorSearch: {
+        index: getAtlasVectorIndex(),
+        path: 'embedding',
+        queryVector: queryVec,
+        filter: { chatId: { $eq: toObjectId(chatId) } },
+        numCandidates: Math.max(100, topK * 25),
+        limit: topK,
+      },
+    },
+    {
+      $project: {
+        fileId: 1,
+        text: 1,
+        chunkIndex: 1,
+        metadata: 1,
+        // Atlas cosine scores are normalised to [0, 1]: map back to [-1, 1] to match the fallback.
+        score: { $subtract: [{ $multiply: [{ $meta: 'vectorSearchScore' }, 2] }, 1] },
+      },
+    },
+  ]);
+  return docs.filter((d) => d.score >= minScore).map((d) => toResult(d, d.score));
+};
+
+/**
+ * In-process fallback: scores every chunk of the chat (bounded by MAX_CHUNKS_PER_CHAT,
+ * which ingestion also enforces), in a deterministic order, then loads text only for the
+ * top K.
+ */
+const memorySearch = async ({ chatId, queryVec, topK, minScore }) => {
+  const { maxChunksPerChat } = getLimits();
+  const vectors = await FileChunk.find({ chatId })
+    .sort({ fileId: 1, chunkIndex: 1 })
+    .select('embedding')
+    .limit(maxChunksPerChat || 2000)
+    .lean();
+  if (vectors.length === 0) return [];
+
+  const top = vectors
+    .map((v) => ({ id: v._id, score: cosineSimilarity(queryVec, v.embedding) }))
+    .filter((v) => v.score >= minScore)
+    .sort((a, b) => b.score - a.score || String(a.id).localeCompare(String(b.id)))
+    .slice(0, topK);
+  if (top.length === 0) return [];
+
+  const docs = await FileChunk.find({ _id: { $in: top.map((t) => t.id) }, chatId })
+    .select('fileId text chunkIndex metadata')
+    .lean();
+  const byId = new Map(docs.map((d) => [String(d._id), d]));
+  return top.filter((t) => byId.has(String(t.id))).map((t) => toResult(byId.get(String(t.id)), t.score));
+};
+
+/**
+ * Vector similarity search strictly scoped to one chat (FR-RAG-03).
+ * GUARANTEE: never searches across chats or returns chunks belonging to other chats.
+ *
+ * @param {{ chatId: string|import('mongoose').Types.ObjectId, query: string, topK?: number, minScore?: number }} options
+ * @returns {Promise<Array<{ chunkId: string, fileId: string, fileName: string, page: number|null, text: string, score: number, chunkIndex: number }>>}
  */
 export const searchFileChunks = async ({ chatId, query, topK = 4, minScore = 0.4 }) => {
   if (!chatId) {
     throw new Error('chatId is strictly required for document search isolation');
   }
-
-  // 1. Fetch chunks belonging ONLY to this chat (project only fields required for ranking)
-  // shortcut: caps at 500 chunks to bound in-memory cosine similarity, upgrade to Atlas Vector Search if chats exceed ~300 pages of uploads
-  const chunks = await FileChunk.find({ chatId })
-    .select('fileId text embedding chunkIndex metadata')
-    .limit(500)
-    .lean();
-  if (chunks.length === 0) {
+  if (!(await FileChunk.exists({ chatId }))) {
     return [];
   }
 
-  // 2. Generate embedding for user query
   const queryVec = await getEmbedding(query);
-
-  // 3. Compute cosine similarity for each chunk
-  const scoredChunks = chunks.map((chunk) => {
-    const score = cosineSimilarity(queryVec, chunk.embedding);
-    return {
-      chunkId: chunk._id.toString(),
-      fileId: chunk.fileId.toString(),
-      fileName: chunk.metadata?.fileName || 'document',
-      text: chunk.text,
-      chunkIndex: chunk.chunkIndex,
-      score,
-    };
-  });
-
-  // 4. Rank by score descending and take top K
-  return scoredChunks
-    .sort((a, b) => b.score - a.score)
-    .filter((c) => c.score >= minScore)
-    .slice(0, topK);
+  return getVectorSearchMode() === 'atlas'
+    ? atlasSearch({ chatId, queryVec, topK, minScore })
+    : memorySearch({ chatId, queryVec, topK, minScore });
 };
 
 export default {

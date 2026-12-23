@@ -7,9 +7,11 @@ import { Server } from 'socket.io';
 
 import { getLimits, getTrustProxySetting } from './config/limits.js';
 import authRoutes from './routes/auth.js';
-import chatRoutes from './routes/chats.js';
+import createChatRoutes from './routes/chats.js';
 import createFileRoutes from './routes/files.js';
 import setupSocketIO from './socket/index.js';
+import { TurnManager } from './services/turnManager.js';
+import { IngestionQueue } from './services/ingestionQueue.js';
 import { isDuplicateKeyError } from './utils/http.js';
 
 const getClientUrl = () => process.env.CLIENT_URL || 'http://localhost:5173';
@@ -17,8 +19,10 @@ const getClientUrl = () => process.env.CLIENT_URL || 'http://localhost:5173';
 /**
  * Build the Express application. Rate limiters are created per app so each
  * instance (and each test) gets its own counters.
+ *
+ * @param {{ turns?: TurnManager, ingestion?: IngestionQueue }} [deps]
  */
-export const createApp = () => {
+export const createApp = ({ turns = new TurnManager(), ingestion = new IngestionQueue() } = {}) => {
   const app = express();
   const limits = getLimits();
   const clientUrl = getClientUrl();
@@ -64,8 +68,8 @@ export const createApp = () => {
   app.use('/api/auth', authLimiter, authRoutes);
   // File routes are mounted first: they authenticate per route, so requests that are
   // not file routes fall through to the chat router without a second auth lookup.
-  app.use('/api/chats', createFileRoutes({ uploadLimiter }));
-  app.use('/api/chats', chatRoutes);
+  app.use('/api/chats', createFileRoutes({ uploadLimiter, ingestion }));
+  app.use('/api/chats', createChatRoutes({ turns, ingestion }));
 
   // 404 Handler for unmatched routes
   app.use((req, res) => {
@@ -92,14 +96,22 @@ export const createApp = () => {
 
 /**
  * Build the HTTP server + Socket.IO server around a fresh app.
- * @param {{ runAgent?: Function }} [deps] - injectable agent for tests
+ * @param {{ runAgentTurn?: Function }} [deps] - injectable agent for tests
  */
 export const createServer = (deps = {}) => {
-  const app = createApp();
+  const turns = new TurnManager();
+  // `io` is created below; the queue only notifies after jobs finish, by which time it exists.
+  let io = null;
+  const ingestion = new IngestionQueue({
+    concurrency: getLimits().ingestionConcurrency,
+    notify: (userId, event, payload) => io?.to(`user:${userId}`).emit(event, payload),
+  });
+
+  const app = createApp({ turns, ingestion });
   const server = http.createServer(app);
   const clientUrl = getClientUrl();
 
-  const io = new Server(server, {
+  io = new Server(server, {
     cors: {
       origin: clientUrl,
       methods: ['GET', 'POST'],
@@ -108,9 +120,9 @@ export const createServer = (deps = {}) => {
     maxHttpBufferSize: 100 * 1024,
   });
 
-  const { throttle } = setupSocketIO(io, deps);
+  const { throttle } = setupSocketIO(io, { ...deps, turns });
 
-  return { app, server, io, throttle };
+  return { app, server, io, throttle, turns, ingestion };
 };
 
 export default createServer;

@@ -12,24 +12,27 @@ const GENERIC_LOGIN_ERROR = 'Invalid email or password';
 const GENERIC_REGISTER_ERROR =
   'Unable to create an account with these details. If you already have an account, please log in.';
 
-const passwordSchema = z
-  .string({ invalid_type_error: 'Password must be a string', required_error: 'Password is required' })
+/** A string field with "X is required" / "X must be a string" messages (zod 4). */
+const requiredString = (label) =>
+  z.string({
+    error: (issue) => (issue.input === undefined ? `${label} is required` : `${label} must be a string`),
+  });
+
+const passwordSchema = requiredString('Password')
   .min(PASSWORD_MIN_LENGTH, `Password must be at least ${PASSWORD_MIN_LENGTH} characters`)
   .refine(
     (value) => Buffer.byteLength(value, 'utf8') <= PASSWORD_MAX_BYTES,
     `Password cannot exceed ${PASSWORD_MAX_BYTES} bytes`
   );
 
-const emailSchema = z
-  .string({ invalid_type_error: 'Email must be a string', required_error: 'Email is required' })
+const emailSchema = requiredString('Email')
   .trim()
   .toLowerCase()
   .min(1, 'Email is required')
   .max(254, 'Email is too long');
 
 const registerSchema = z.object({
-  username: z
-    .string({ invalid_type_error: 'Username must be a string', required_error: 'Username is required' })
+  username: requiredString('Username')
     .trim()
     .min(3, 'Username must be at least 3 characters')
     .max(30, 'Username cannot exceed 30 characters'),
@@ -39,8 +42,7 @@ const registerSchema = z.object({
 
 const loginSchema = z.object({
   email: emailSchema,
-  password: z
-    .string({ invalid_type_error: 'Password must be a string', required_error: 'Password is required' })
+  password: requiredString('Password')
     .min(1, 'Password is required')
     .max(1024, GENERIC_LOGIN_ERROR),
 });

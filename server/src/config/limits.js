@@ -26,7 +26,28 @@ export const getLimits = () => ({
   // Daily per-user caps (UTC day)
   dailyMessageCap: intFromEnv('DAILY_MESSAGE_CAP', 200),
   dailyUploadCap: intFromEnv('DAILY_UPLOAD_CAP', 20),
+  // Documents
+  maxFilesPerChat: intFromEnv('MAX_FILES_PER_CHAT', 20),
+  maxChunksPerUser: intFromEnv('MAX_CHUNKS_PER_USER', 20000),
+  maxChunksPerChat: intFromEnv('MAX_CHUNKS_PER_CHAT', 2000), // in-process search fallback only
+  ingestionConcurrency: Math.max(1, intFromEnv('INGESTION_CONCURRENCY', 2)),
 });
+
+/** Agent budgets (FR-AGENT-10/12, NFR-COST-02). */
+export const AGENT_LIMITS = Object.freeze({
+  maxModelCalls: 4,
+  maxWebSearches: 3,
+  historyTokenBudget: 6000,
+  modelTimeoutMs: 60_000,
+  modelMaxRetries: 2,
+  toolTimeoutMs: 15_000,
+});
+
+export const getVectorSearchMode = () =>
+  (process.env.VECTOR_SEARCH || '').trim().toLowerCase() === 'atlas' ? 'atlas' : 'memory';
+
+export const getAtlasVectorIndex = () =>
+  (process.env.ATLAS_VECTOR_INDEX || '').trim() || 'filechunk_embedding';
 
 /**
  * Parse TRUST_PROXY into a value accepted by Express' `trust proxy` setting.
@@ -40,4 +61,4 @@ export const getTrustProxySetting = () => {
   return raw;
 };
 
-export default { getLimits, getTrustProxySetting, MAX_MESSAGE_CHARS };
+export default { getLimits, getTrustProxySetting, getVectorSearchMode, getAtlasVectorIndex, AGENT_LIMITS, MAX_MESSAGE_CHARS };

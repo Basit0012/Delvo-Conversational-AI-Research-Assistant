@@ -5,10 +5,11 @@ import mongoose from 'mongoose';
 import { connectDB } from './config/db.js';
 import { getJwtSecret } from './config/jwt.js';
 import { createServer } from './app.js';
+import { recoverInterrupted } from './services/ingestionQueue.js';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
-const { app, server, io, throttle } = createServer();
+const { app, server, io, throttle, turns, ingestion } = createServer();
 
 let shuttingDown = false;
 
@@ -25,6 +26,9 @@ const shutdown = async (reason, exitCode = 0) => {
 
   try {
     throttle.stop();
+    // Stop in-flight model/tool calls and ingestion so nothing keeps billing after exit.
+    turns.cancelAll('shutdown');
+    ingestion.cancelAll();
     // io.close() disconnects sockets and closes the underlying HTTP server.
     await new Promise((resolve) => io.close(() => resolve()));
     await mongoose.disconnect();
@@ -62,6 +66,8 @@ const startServer = async () => {
       console.warn('[Server]: TAVILY_API_KEY is not set; live web search is disabled.');
     }
     await connectDB();
+    const interrupted = await recoverInterrupted();
+    if (interrupted) console.warn(`[Server]: Marked ${interrupted} interrupted upload(s) as failed.`);
     server.listen(PORT, () => {
       console.log(`[Server]: Delvo server listening on port ${server.address().port}`);
     });

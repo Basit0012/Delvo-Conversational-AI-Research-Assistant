@@ -40,8 +40,9 @@ const fileChunkSchema = new mongoose.Schema(
 );
 
 // Compound index for strict chat-scoped vector retrieval and file cleanup
-fileChunkSchema.index({ chatId: 1, fileId: 1 });
-fileChunkSchema.index({ chatId: 1, chunkIndex: 1 });
+// Serves chat-scoped search in a deterministic order (fileId, chunkIndex) and per-file cleanup.
+// With VECTOR_SEARCH=atlas, also create the Atlas vector index described in .env.example.
+fileChunkSchema.index({ chatId: 1, fileId: 1, chunkIndex: 1 });
 
 const FileChunk = mongoose.model('FileChunk', fileChunkSchema);
 export default FileChunk;

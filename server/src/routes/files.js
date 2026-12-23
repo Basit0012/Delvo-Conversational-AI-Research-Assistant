@@ -5,7 +5,8 @@ import authenticateToken from '../middleware/auth.js';
 import Chat from '../models/Chat.js';
 import UploadedFile from '../models/UploadedFile.js';
 import FileChunk from '../models/FileChunk.js';
-import { processAndIndexFile, UserFacingError } from '../services/fileProcessingService.js';
+import { UserFacingError } from '../services/fileProcessingService.js';
+import { getLimits } from '../config/limits.js';
 import { consumeDailyQuota } from '../services/usageService.js';
 import { decodeOriginalName, sanitizeFileName } from '../utils/fileName.js';
 import { sendServerError, validateObjectIdParam } from '../utils/http.js';
@@ -75,9 +76,12 @@ const MULTER_ERROR_MESSAGES = {
 };
 
 /**
- * @param {{ uploadLimiter?: import('express').RequestHandler }} [options]
+ * @param {{
+ *   uploadLimiter?: import('express').RequestHandler,
+ *   ingestion: import('../services/ingestionQueue.js').IngestionQueue,
+ * }} options
  */
-export const createFileRoutes = ({ uploadLimiter } = {}) => {
+export const createFileRoutes = ({ uploadLimiter, ingestion }) => {
   const router = express.Router({ mergeParams: true });
   const limitUploads = uploadLimiter || ((req, res, next) => next());
 
@@ -86,7 +90,8 @@ export const createFileRoutes = ({ uploadLimiter } = {}) => {
 
   /**
    * POST /api/chats/:chatId/files
-   * Upload a document to a specific chat, extract text, chunk and index vectors
+   * Accept a document for a chat and index it in the background (RAG-02).
+   * Responds 202 with the file in `processing`; the result arrives as `file:status`.
    */
   router.post(
     '/:chatId/files',
@@ -128,13 +133,19 @@ export const createFileRoutes = ({ uploadLimiter } = {}) => {
           return res.status(404).json({ error: 'Chat not found or access denied.' });
         }
 
+        const { maxFilesPerChat } = getLimits();
+        if (maxFilesPerChat && (await UploadedFile.countDocuments({ chatId: chat._id })) >= maxFilesPerChat) {
+          return res
+            .status(409)
+            .json({ error: `A chat can hold at most ${maxFilesPerChat} files. Remove one to upload another.` });
+        }
+
         if (!(await consumeDailyQuota(req.userId, 'upload'))) {
           return res
             .status(429)
             .json({ error: 'Daily upload limit reached. Please try again tomorrow.' });
         }
 
-        // 1. Create initial UploadedFile record in processing state
         const fileRecord = await UploadedFile.create({
           chatId: chat._id,
           userId: req.userId,
@@ -144,27 +155,12 @@ export const createFileRoutes = ({ uploadLimiter } = {}) => {
           status: 'processing',
         });
 
-        try {
-          // 2. Process text extraction, chunking, and embedding
-          const result = await processAndIndexFile({
-            fileRecord,
-            buffer: req.file.buffer,
-          });
+        ingestion.enqueue({ fileRecord, buffer: req.file.buffer });
 
-          return res.status(201).json({
-            message: `Successfully uploaded and indexed "${fileRecord.fileName}".`,
-            file: fileRecord,
-            chunkCount: result.chunkCount,
-          });
-        } catch (processingErr) {
-          return res.status(422).json({
-            error:
-              processingErr instanceof UserFacingError
-                ? processingErr.message
-                : 'Failed to process document text.',
-            file: fileRecord,
-          });
-        }
+        return res.status(202).json({
+          message: `Processing "${fileRecord.fileName}".`,
+          file: fileRecord,
+        });
       } catch (error) {
         return sendServerError(res, 'Upload Route Error', error, 'Server error during file upload.');
       }
@@ -210,9 +206,10 @@ export const createFileRoutes = ({ uploadLimiter } = {}) => {
         return res.status(404).json({ error: 'File not found.' });
       }
 
-      // Delete chunks and file record
-      await FileChunk.deleteMany({ fileId: file._id, chatId: chat._id });
+      // Stop ingestion first so no chunks are written after the delete, then remove everything.
+      ingestion.cancelFile(file._id);
       await UploadedFile.deleteOne({ _id: file._id });
+      await FileChunk.deleteMany({ fileId: file._id, chatId: chat._id });
 
       return res.json({ message: `File "${file.fileName}" and its chunks were deleted.` });
     } catch (error) {
